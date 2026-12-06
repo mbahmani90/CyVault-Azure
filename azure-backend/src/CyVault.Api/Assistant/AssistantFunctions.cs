@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.Text.Json;
+using Azure;
 using Azure.Identity;
 using CyVault.Api.Auth;
 using Microsoft.AspNetCore.Http;
@@ -11,9 +12,9 @@ namespace CyVault.Api.Assistant;
 
 /// <summary>
 /// The AI assistant: the user asks a question about their own data and gets an answer.
-/// For now the question goes straight to the chat model on Foundry, with no tools, so the answer
-/// can't use the user's data yet. The agent loop comes next; every tool will use the oid from the
-/// token, never a user ID chosen by the model.
+/// The question goes to the agent loop (<see cref="AssistantChat"/>): the chat model on Foundry
+/// searches and sums the user's balances through tools. Every tool uses the oid from the token,
+/// never a user ID chosen by the model.
 /// </summary>
 public sealed class AssistantFunctions(AssistantChat chat, ILogger<AssistantFunctions> logger)
 {
@@ -48,7 +49,7 @@ public sealed class AssistantFunctions(AssistantChat chat, ILogger<AssistantFunc
 
         try
         {
-            var answer = await chat.AskAsync(question, cancellationToken);
+            var answer = await chat.AskAsync(caller.ObjectId!, question, cancellationToken);
             logger.LogInformation("Answered an assistant question from {ObjectId}", caller.ObjectId);
             return new OkObjectResult(new AssistantResponse(answer));
         }
@@ -66,12 +67,17 @@ public sealed class AssistantFunctions(AssistantChat chat, ILogger<AssistantFunc
         // The client's 30-second timeout, not the caller hanging up.
         catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(e, "The assistant's model didn't answer in time");
+            logger.LogWarning(e, "The assistant didn't answer in time");
             return new StatusCodeResult(StatusCodes.Status504GatewayTimeout);
+        }
+        catch (RequestFailedException e)
+        {
+            logger.LogError(e, "The search service failed with {Status}", e.Status);
+            return new StatusCodeResult(StatusCodes.Status502BadGateway);
         }
         catch (AuthenticationFailedException e)
         {
-            logger.LogError(e, "Couldn't get a token for the assistant's model");
+            logger.LogError(e, "Couldn't get a token for the assistant's model or search");
             return new StatusCodeResult(StatusCodes.Status502BadGateway);
         }
     }

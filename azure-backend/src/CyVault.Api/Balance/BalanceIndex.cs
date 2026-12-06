@@ -6,6 +6,7 @@ using Azure.Identity;
 using Azure.Search.Documents;
 using Azure.Search.Documents.Indexes;
 using Azure.Search.Documents.Indexes.Models;
+using Azure.Search.Documents.Models;
 using CyVault.Api.Assistant;
 using Microsoft.Extensions.Logging;
 
@@ -112,6 +113,63 @@ public sealed class BalanceIndex(
             await search.DeleteDocumentsAsync("id", [KeyOf(oid, rowKey)], cancellationToken: cancellationToken);
         });
     }
+
+    /// <summary>Most matches one search returns: enough to sum a topic over a few months.</summary>
+    public const int MaxMatches = 100;
+
+    /// <summary>
+    /// Below this cosine similarity a balance isn't counted as a match. A starting value for
+    /// text-embedding-3-small, to tune with real questions: the model still checks every match.
+    /// </summary>
+    public const double MinSimilarity = 0.30;
+
+    /// <summary>
+    /// The user's balances closest in meaning to <paramref name="text"/> ("fruit" finds "banana"),
+    /// most similar first, optionally only between two dates. Always only the user's own: the oid
+    /// filter comes from the token, never from the model.
+    /// </summary>
+    public async Task<IReadOnlyList<BalanceSearchDocument>> SearchAsync(
+        string oid, string text, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken)
+    {
+        if (search is null) throw new InvalidOperationException("No search service is configured.");
+        var vector = await embeddings.TryEmbedAsync(text, cancellationToken)
+            ?? throw new InvalidOperationException("Couldn't embed the search text.");
+
+        var filters = new List<string> { SearchFilter.Create($"oid eq {oid}") };
+        if (from is { } start) filters.Add(SearchFilter.Create($"date ge {start}"));
+        if (to is { } end) filters.Add(SearchFilter.Create($"date le {end}"));
+
+        var options = new SearchOptions
+        {
+            Filter = string.Join(" and ", filters),
+            Size = MaxMatches,
+            VectorSearch = new VectorSearchOptions
+            {
+                // The filter runs first, so the nearest neighbours are all the user's own.
+                FilterMode = VectorFilterMode.PreFilter,
+                Queries = { new VectorizedQuery(vector) { KNearestNeighborsCount = MaxMatches, Fields = { "vector" } } },
+            },
+        };
+        options.Select.Add("balanceId");
+        options.Select.Add("name");
+        options.Select.Add("description");
+        options.Select.Add("amount");
+        options.Select.Add("currency");
+        options.Select.Add("type");
+        options.Select.Add("date");
+
+        await EnsureIndexAsync(cancellationToken);
+        var response = await search.SearchAsync<BalanceSearchDocument>(searchText: null, options, cancellationToken);
+        var matches = new List<BalanceSearchDocument>();
+        await foreach (var result in response.Value.GetResultsAsync())
+        {
+            if (result.Score is { } score && SimilarityOf(score) >= MinSimilarity) matches.Add(result.Document);
+        }
+        return matches;
+    }
+
+    // For cosine, AI Search scores a vector match as 1 / (1 + distance), with distance = 1 - similarity.
+    private static double SimilarityOf(double score) => 2 - 1 / score;
 
     private static string KeyOf(string oid, string rowKey) => $"{oid}_{rowKey}";
 

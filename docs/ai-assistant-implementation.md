@@ -15,8 +15,8 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
    uploads the balance with its vector to the AI Search index (deleted when the balance is
    deleted). The vector lives only in the index, not in the balances table. ✅
 7. **Call the model**: the Function sends the question to the model and returns its answer. ✅
-8. **Tools and the agent loop**: read-only tools over the user's own data, including
-   `search_balances` (semantic search with the `oid` filter; code sums the matches).
+8. **Tools and the agent loop**: `search_balances` (semantic search with the `oid` filter) and
+   `sum_balances` (code adds up the balances the model kept). ✅
 9. **App screen**: ask a question from the app and show the answer.
 
 ## Step 1: Function stub
@@ -202,3 +202,43 @@ its answer, instead of the fixed text.
 | No endpoint set (local runs) | the model isn't called | `503` "isn't set up here" |
 
 **Checked:** the project builds. Not run against Azure: the resources aren't provisioned yet.
+
+## Step 8: Tools and the agent loop
+
+**What:** the assistant now answers questions about the user's own balances, such as "how much did
+I spend on fruit last month?". This is part B of [rag-flow-azure.svg](rag-flow-azure.svg), with
+`search_balances` in place of `search_docs`.
+
+**The loop** ([Assistant/AssistantChat.cs](../azure-backend/src/CyVault.Api/Assistant/AssistantChat.cs)):
+1. The Function sends the instructions (with today's date), the question and the tool list to
+   `gpt-5.4-mini`.
+2. If the model asks for tools, the Function runs each one and sends the results back.
+3. Repeat until the model answers, at most **5 model calls**. The 5th is sent with no tools
+   allowed, so the model has to answer with what it has.
+
+**The tools** ([Assistant/AssistantTools.cs](../azure-backend/src/CyVault.Api/Assistant/AssistantTools.cs)),
+both read-only:
+| Tool | Arguments | What runs | Returns |
+|---|---|---|---|
+| `search_balances` | `text`, optional `from` / `to` (YYYY-MM-DD) | embeds `text`, then a vector search in AI Search filtered by `oid` and the dates (`BalanceIndex.SearchAsync`) | up to 100 matches: id, name, description, amount, currency, type, date |
+| `sum_balances` | `ids` (up to 500) | reads those rows from the **table** (the source of truth) in the user's own partition and adds them up in code | per currency: spent, received, net, count; plus ids not found |
+
+**The model judges meaning, code does the math.** The instructions say: search, keep only the
+matches that really fit, then sum them with `sum_balances`, and never add numbers itself.
+
+**Keeping users apart:** no tool takes a user ID. The Function passes the `oid` from the token to
+every tool: the search filters on it, and `sum_balances` reads only that user's partition, so an
+id from someone else's data is simply "not found".
+
+**Match quality:**
+- The vector search runs **after** the `oid` and date filter (`PreFilter`), so the nearest
+  balances are all the user's own.
+- A match needs a cosine similarity of at least **0.30** (`BalanceIndex.MinSimilarity`), a
+  starting value to tune with real questions. The model still checks every match.
+- At 100 matches the tool says there may be more, so the model can narrow the dates.
+
+**Errors:** a tool mistake (bad date, unknown tool) goes back to the model as `{ "error" }`, so it
+can try again. A search service failure returns `502`, like a model failure.
+
+**Checked:** the project builds. Not run against Azure: the resources aren't provisioned yet,
+and the similarity threshold needs real data to tune.

@@ -1,0 +1,145 @@
+using System.Globalization;
+using System.Text.Json;
+using Azure.Data.Tables;
+using CyVault.Api.Balance;
+using OpenAI.Chat;
+
+namespace CyVault.Api.Assistant;
+
+/// <summary>
+/// The tools the assistant's model may call. Each runs here, in the Function, for the signed-in
+/// user only: the oid comes from the token, and no tool takes a user ID, so the model can't reach
+/// anyone else's data whatever it asks for. All tools only read.
+/// </summary>
+public sealed class AssistantTools(BalanceIndex index, TableClient balances)
+{
+    public const int MaxIdsToSum = 500;
+
+    public static readonly ChatTool SearchBalances = ChatTool.CreateFunctionTool(
+        functionName: "search_balances",
+        functionDescription:
+            "Finds the user's balances (purchases, income, transfers) whose name or description is close in " +
+            "meaning to a short search text, e.g. 'car', 'fruit', 'rent'. Words don't have to match: 'fruit' " +
+            "finds 'banana'. Returns up to 100 matches, most similar first; some may not fit, so check them.",
+        functionParameters: BinaryData.FromString(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "text": { "type": "string", "description": "What to look for, a few words." },
+                "from": { "type": "string", "description": "Only balances on or after this date, YYYY-MM-DD." },
+                "to": { "type": "string", "description": "Only balances on or before this date, YYYY-MM-DD." }
+              },
+              "required": ["text"],
+              "additionalProperties": false
+            }
+            """));
+
+    public static readonly ChatTool SumBalances = ChatTool.CreateFunctionTool(
+        functionName: "sum_balances",
+        functionDescription:
+            "Adds up the user's balances with the given ids, exactly, per currency: money spent (purchases and " +
+            "transfers), money received (income and receives) and the count. Use it for every total; never " +
+            "add numbers yourself.",
+        functionParameters: BinaryData.FromString(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "ids": { "type": "array", "items": { "type": "string" }, "description": "Balance ids from search_balances." }
+              },
+              "required": ["ids"],
+              "additionalProperties": false
+            }
+            """));
+
+    public static IReadOnlyList<ChatTool> All { get; } = [SearchBalances, SumBalances];
+
+    /// <summary>Runs one tool call and returns its result as JSON for the model; mistakes come back as { "error" }.</summary>
+    public async Task<string> RunAsync(string oid, ChatToolCall call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var arguments = JsonDocument.Parse(call.FunctionArguments);
+            object result = call.FunctionName switch
+            {
+                "search_balances" => await SearchAsync(oid, arguments.RootElement, cancellationToken),
+                "sum_balances" => await SumAsync(oid, arguments.RootElement, cancellationToken),
+                _ => new { error = $"There's no tool called {call.FunctionName}." },
+            };
+            return JsonSerializer.Serialize(result, JsonSerializerOptions.Web);
+        }
+        catch (Exception e) when (e is JsonException or FormatException or InvalidOperationException or KeyNotFoundException)
+        {
+            return JsonSerializer.Serialize(new { error = e.Message }, JsonSerializerOptions.Web);
+        }
+    }
+
+    private async Task<object> SearchAsync(string oid, JsonElement arguments, CancellationToken cancellationToken)
+    {
+        var text = arguments.GetProperty("text").GetString()?.Trim();
+        if (string.IsNullOrEmpty(text)) return new { error = "text is required." };
+        var from = DateArgument(arguments, "from");
+        var to = DateArgument(arguments, "to")?.AddDays(1).AddTicks(-1);
+
+        var matches = await index.SearchAsync(oid, text, from, to, cancellationToken);
+        return new
+        {
+            count = matches.Count,
+            note = matches.Count == BalanceIndex.MaxMatches
+                ? "There may be more matches than these: search a shorter date range to see them all."
+                : null,
+            matches = matches.Select(m => new
+            {
+                id = m.BalanceId,
+                m.Name,
+                m.Description,
+                m.Amount,
+                m.Currency,
+                m.Type,
+                date = m.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            }),
+        };
+    }
+
+    // Read from the table, the source of truth, in the caller's own partition: an id from another
+    // user's partition is simply not found.
+    private async Task<object> SumAsync(string oid, JsonElement arguments, CancellationToken cancellationToken)
+    {
+        var ids = arguments.GetProperty("ids").EnumerateArray()
+            .Select(id => id.GetString())
+            .OfType<string>()
+            .Where(id => id.Length is > 0 and <= 100 && !id.Contains('~'))
+            .Distinct()
+            .ToList();
+        if (ids.Count > MaxIdsToSum) return new { error = $"At most {MaxIdsToSum} ids at a time." };
+
+        var rows = await Task.WhenAll(ids.Select(async id =>
+        {
+            var row = await balances.GetEntityIfExistsAsync<BalanceEntity>(
+                oid, id, select: BalanceColumns, cancellationToken: cancellationToken);
+            return (id, row: row.HasValue ? row.Value : null);
+        }));
+
+        var totals = rows
+            .Where(r => r.row is not null)
+            .GroupBy(r => r.row!.Currency)
+            .Select(group =>
+            {
+                var signed = group.Select(r => BalanceTypes.SignedAmount(r.row!)).ToList();
+                var spent = -signed.Where(a => a < 0).Sum();
+                var received = signed.Where(a => a > 0).Sum();
+                return new { currency = group.Key, spent, received, net = received - spent, count = signed.Count };
+            })
+            .ToList();
+        var notFound = rows.Where(r => r.row is null).Select(r => r.id).ToList();
+        return new { totals, notFound };
+    }
+
+    private static readonly string[] BalanceColumns = ["Amount", "Currency", "Type"];
+
+    private static DateTimeOffset? DateArgument(JsonElement arguments, string name) =>
+        arguments.TryGetProperty(name, out var value) && value.GetString() is { Length: > 0 } text
+            ? new DateTimeOffset(DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture), TimeOnly.MinValue, TimeSpan.Zero)
+            : null;
+}
