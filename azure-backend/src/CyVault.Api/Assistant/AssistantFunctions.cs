@@ -1,4 +1,6 @@
+using System.ClientModel;
 using System.Text.Json;
+using Azure.Identity;
 using CyVault.Api.Auth;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -9,11 +11,11 @@ namespace CyVault.Api.Assistant;
 
 /// <summary>
 /// The AI assistant: the user asks a question about their own data and gets an answer.
-/// For now it only checks the caller and the question, and returns a fixed answer. Later it runs
-/// the agent loop with a model in Foundry; every tool will use the oid from the token, never a
-/// user ID chosen by the model.
+/// For now the question goes straight to the chat model on Foundry, with no tools, so the answer
+/// can't use the user's data yet. The agent loop comes next; every tool will use the oid from the
+/// token, never a user ID chosen by the model.
 /// </summary>
-public sealed class AssistantFunctions(ILogger<AssistantFunctions> logger)
+public sealed class AssistantFunctions(AssistantChat chat, ILogger<AssistantFunctions> logger)
 {
     public const int MaxQuestionLength = 1000;
 
@@ -41,8 +43,37 @@ public sealed class AssistantFunctions(ILogger<AssistantFunctions> logger)
         if (string.IsNullOrEmpty(question) || question.Length > MaxQuestionLength)
             return new BadRequestObjectResult($"question must be 1-{MaxQuestionLength} characters.");
 
-        logger.LogInformation("Assistant question from {ObjectId}", caller.ObjectId);
-        return new OkObjectResult(new AssistantResponse("The assistant isn't connected yet."));
+        if (!chat.IsConfigured)
+            return new ObjectResult("The assistant isn't set up here.") { StatusCode = StatusCodes.Status503ServiceUnavailable };
+
+        try
+        {
+            var answer = await chat.AskAsync(question, cancellationToken);
+            logger.LogInformation("Answered an assistant question from {ObjectId}", caller.ObjectId);
+            return new OkObjectResult(new AssistantResponse(answer));
+        }
+        // Still busy after the SDK's own retries: the user can ask again shortly.
+        catch (ClientResultException e) when (e.Status == StatusCodes.Status429TooManyRequests)
+        {
+            logger.LogWarning(e, "The assistant's model is busy");
+            return new ObjectResult("The assistant is busy, try again shortly.") { StatusCode = StatusCodes.Status503ServiceUnavailable };
+        }
+        catch (ClientResultException e)
+        {
+            logger.LogError(e, "The assistant's model failed with {Status}", e.Status);
+            return new StatusCodeResult(StatusCodes.Status502BadGateway);
+        }
+        // The client's 30-second timeout, not the caller hanging up.
+        catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(e, "The assistant's model didn't answer in time");
+            return new StatusCodeResult(StatusCodes.Status504GatewayTimeout);
+        }
+        catch (AuthenticationFailedException e)
+        {
+            logger.LogError(e, "Couldn't get a token for the assistant's model");
+            return new StatusCodeResult(StatusCodes.Status502BadGateway);
+        }
     }
 }
 

@@ -22,7 +22,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Identity.Web;
 using OpenTelemetry;
-using OpenAI.Embeddings;
 using OpenTelemetry.Trace;
 
 var builder = FunctionsApplication.CreateBuilder(args);
@@ -49,9 +48,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddSingleton(_ => CreateAvatarContainer(builder.Configuration.GetSection("AvatarStorage")));
 builder.Services.AddSingleton(_ => CreateBalanceTable(builder.Configuration.GetSection("BalanceStorage")));
+var foundry = CreateFoundryClient(builder.Configuration.GetSection("Assistant"));
 builder.Services.AddSingleton(sp => new TextEmbeddings(
-    CreateEmbeddingClient(builder.Configuration.GetSection("Assistant")),
+    Deployment(builder.Configuration.GetSection("Assistant"), "EmbeddingDeployment") is { } embeddingModel
+        ? foundry?.GetEmbeddingClient(embeddingModel)
+        : null,
     sp.GetRequiredService<ILogger<TextEmbeddings>>()));
+builder.Services.AddSingleton(_ => new AssistantChat(
+    Deployment(builder.Configuration.GetSection("Assistant"), "Deployment") is { } chatModel
+        ? foundry?.GetChatClient(chatModel)
+        : null));
 builder.Services.AddSingleton(sp => CreateBalanceIndex(
     builder.Configuration.GetSection("Search"),
     sp.GetRequiredService<TextEmbeddings>(),
@@ -83,17 +89,21 @@ builder.Services.AddSingleton(sp => new SignInSessions(
 
 builder.Build().Run();
 
-// The embedding model on Foundry, reached with the Managed Identity in Azure (or `az login`
-// locally); key login is off. Without an endpoint (local runs against Azurite) balances are saved
-// without a vector.
-static EmbeddingClient? CreateEmbeddingClient(IConfigurationSection config)
+// The Foundry resource with the assistant's models, reached with the Managed Identity in Azure
+// (or `az login` locally); key login is off. Without an endpoint (local runs against Azurite) the
+// assistant has no model and balances aren't embedded. The SDK retries busy (429) and failed (5xx)
+// calls itself; the timeout stops one slow call from holding the request.
+static AzureOpenAIClient? CreateFoundryClient(IConfigurationSection config)
 {
     var endpoint = config["Endpoint"];
-    var deployment = config["EmbeddingDeployment"];
-    if (string.IsNullOrEmpty(endpoint) || string.IsNullOrEmpty(deployment)) return null;
+    if (string.IsNullOrEmpty(endpoint)) return null;
 
-    return new AzureOpenAIClient(new Uri(endpoint), new DefaultAzureCredential()).GetEmbeddingClient(deployment);
+    return new AzureOpenAIClient(
+        new Uri(endpoint), new DefaultAzureCredential(), new AzureOpenAIClientOptions { NetworkTimeout = TimeSpan.FromSeconds(30) });
 }
+
+static string? Deployment(IConfigurationSection config, string key) =>
+    string.IsNullOrEmpty(config[key]) ? null : config[key];
 
 // The AI Search service, reached with the Managed Identity in Azure (or `az login` locally); key
 // login is off. Without an endpoint (local runs against Azurite) nothing is indexed.

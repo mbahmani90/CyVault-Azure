@@ -14,7 +14,7 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
 6. **Balance index**: when a balance is saved, the Function embeds its name + description and
    uploads the balance with its vector to the AI Search index (deleted when the balance is
    deleted). The vector lives only in the index, not in the balances table. ✅
-7. **Call the model**: the Function sends the question to the model and returns its answer.
+7. **Call the model**: the Function sends the question to the model and returns its answer. ✅
 8. **Tools and the agent loop**: read-only tools over the user's own data, including
    `search_balances` (semantic search with the `oid` filter; code sums the matches).
 9. **App screen**: ask a question from the app and show the answer.
@@ -177,5 +177,28 @@ indexes it again. Without a search endpoint (local runs against Azurite) nothing
 **Not yet:**
 - **Backfill:** balances saved before this step aren't in the index until they're saved again.
 - **Searching:** `search_balances` comes with the agent loop (step 8).
+
+**Checked:** the project builds. Not run against Azure: the resources aren't provisioned yet.
+
+## Step 7: Ask the chat model
+
+**What:** `POST /api/me/assistant` now sends the question to `gpt-5.4-mini` on Foundry and returns
+its answer, instead of the fixed text.
+- **`AssistantChat`** ([Assistant/AssistantChat.cs](../azure-backend/src/CyVault.Api/Assistant/AssistantChat.cs)):
+  sends two messages, the standing instructions (a finance app's assistant, answer briefly in
+  the question's language, don't guess numbers it can't see) and the user's question.
+- **One Foundry client** for both models (`CreateFoundryClient` in
+  [Program.cs](../azure-backend/src/CyVault.Api/Program.cs)): the chat model for `AssistantChat`,
+  the embedding model for `TextEmbeddings`. Managed Identity, no keys.
+- **No tools yet:** the model sees only the question, never the user's balances. It's told to
+  say so when a question needs them.
+
+**When the model doesn't answer well:**
+| Case | What happens | Response |
+|---|---|---|
+| Busy (`429`) or failing (`5xx`) | the SDK retries by itself first | `503` "busy, try again" (429) / `502` |
+| No answer in 30 seconds | the client's timeout stops the call | `504` |
+| No token for Foundry | logged | `502` |
+| No endpoint set (local runs) | the model isn't called | `503` "isn't set up here" |
 
 **Checked:** the project builds. Not run against Azure: the resources aren't provisioned yet.
