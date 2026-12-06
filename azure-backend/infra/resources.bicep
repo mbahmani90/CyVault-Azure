@@ -29,6 +29,9 @@ var embeddingModelName = 'text-embedding-3-small'
 var embeddingModelVersion = '1'
 var embeddingModelCapacity = 50
 var balanceIndexName = 'balances'
+// Foundry lives apart from the rest: North Europe has no gpt-5.4-mini quota, Sweden Central has
+// Data Zone Standard quota for both models.
+var foundryLocation = 'swedencentral'
 
 // Built-in role definition IDs
 var roles = {
@@ -182,8 +185,8 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
 // The Foundry resource that hosts the assistant's model. Key login is off: callers must use
 // Entra ID (the Function's Managed Identity), like every other resource here.
 resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
-  name: 'ai-cyvault-${token}'
-  location: location
+  name: 'ai-cyvault-swc-${token}'
+  location: foundryLocation
   tags: tags
   kind: 'AIServices'
   sku: { name: 'S0' }
@@ -191,18 +194,18 @@ resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
     type: 'SystemAssigned'
   }
   properties: {
-    customSubDomainName: 'ai-cyvault-${token}'
+    customSubDomainName: 'ai-cyvault-swc-${token}'
     disableLocalAuth: true
     allowProjectManagement: true
     publicNetworkAccess: 'Enabled'
   }
 
-  // The chat model the assistant calls. GlobalStandard is pay per token; capacity is in
-  // thousands of tokens per minute.
+  // The chat model the assistant calls. DataZoneStandard is pay per token, processed only inside
+  // the EU data zone; capacity is in thousands of tokens per minute.
   resource assistantModel 'deployments' = {
     name: assistantModelName
     sku: {
-      name: 'GlobalStandard'
+      name: 'DataZoneStandard'
       capacity: assistantModelCapacity
     }
     properties: {
@@ -220,7 +223,7 @@ resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
   resource embeddingModel 'deployments' = {
     name: embeddingModelName
     sku: {
-      name: 'GlobalStandard'
+      name: 'DataZoneStandard'
       capacity: embeddingModelCapacity
     }
     properties: {
