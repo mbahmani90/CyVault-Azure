@@ -13,7 +13,7 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
 5. **Azure AI Search**: the search service and its roles for the Function. ✅
 6. **Balance index**: when a balance is saved, the Function embeds its name + description and
    uploads the balance with its vector to the AI Search index (deleted when the balance is
-   deleted). The vector lives only in the index, not in the balances table.
+   deleted). The vector lives only in the index, not in the balances table. ✅
 7. **Call the model**: the Function sends the question to the model and returns its answer.
 8. **Tools and the agent loop**: read-only tools over the user's own data, including
    `search_balances` (semantic search with the `oid` filter; code sums the matches).
@@ -149,3 +149,33 @@ needed there and nowhere else. The balances table is unchanged. The only cost is
 the index means embedding every balance again.
 
 **Checked:** the project builds.
+
+## Step 6b: Balances in the AI Search index
+
+**What:** every saved balance is copied to the `balances` index in AI Search, with its vector, so
+AI Search can find it by meaning. Diagram: [semantic-search-balances.svg](semantic-search-balances.svg).
+- **`BalanceIndex`** ([Balance/BalanceIndex.cs](../azure-backend/src/CyVault.Api/Balance/BalanceIndex.cs)),
+  with the `Azure.Search.Documents` SDK (12.1.0) and the Function's Managed Identity.
+- **One document per balance** (`BalanceSearchDocument`): `id` (`oid` + `_` + balance ID),
+  `oid` (filterable: every search will filter on it), `balanceId`, `name` and `description`
+  (keyword-searchable), `amount` (decimal string, like the table), `currency`, `type`, `date`
+  (filterable), and `vector` (1536 numbers, cosine similarity, HNSW).
+- **Creates the index itself:** Bicep can't create indexes, so the first save or delete on each
+  Function instance runs `CreateOrUpdateIndex` from `BalanceSearchDocument`. That's what the
+  *Search Service Contributor* role from step 5 is for.
+- **`BalanceWriter`** calls it after the table write:
+  - **Save:** embeds name + description with `TextEmbeddings` and uploads the document. Upload
+    replaces the whole document, so an old vector never outlives a new text. When an edit moves
+    the balance (new date, new ID), the old document is removed.
+  - **Delete:** removes the document.
+  - Transfers save their balance rows through `BalanceWriter` too, so they're indexed as well.
+
+**The table stays the source of truth.** If embedding or indexing fails, the balance is still
+saved and the request still succeeds; a warning is logged, and the next save of that balance
+indexes it again. Without a search endpoint (local runs against Azurite) nothing is indexed.
+
+**Not yet:**
+- **Backfill:** balances saved before this step aren't in the index until they're saved again.
+- **Searching:** `search_balances` comes with the agent loop (step 8).
+
+**Checked:** the project builds. Not run against Azure: the resources aren't provisioned yet.

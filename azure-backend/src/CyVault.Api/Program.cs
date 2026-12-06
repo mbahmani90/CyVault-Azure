@@ -3,6 +3,8 @@ using Azure.Core;
 using Azure.Data.Tables;
 using Azure.Identity;
 using Azure.Monitor.OpenTelemetry.Exporter;
+using Azure.Search.Documents;
+using Azure.Search.Documents.Indexes;
 using Azure.Storage.Blobs;
 using CyVault.Api.Assistant;
 using CyVault.Api.Balance;
@@ -50,6 +52,10 @@ builder.Services.AddSingleton(_ => CreateBalanceTable(builder.Configuration.GetS
 builder.Services.AddSingleton(sp => new TextEmbeddings(
     CreateEmbeddingClient(builder.Configuration.GetSection("Assistant")),
     sp.GetRequiredService<ILogger<TextEmbeddings>>()));
+builder.Services.AddSingleton(sp => CreateBalanceIndex(
+    builder.Configuration.GetSection("Search"),
+    sp.GetRequiredService<TextEmbeddings>(),
+    sp.GetRequiredService<ILogger<BalanceIndex>>()));
 builder.Services.AddSingleton<BalanceWriter>();
 builder.Services.AddSingleton(_ => CreateCardTables(builder.Configuration.GetSection("CardStorage")));
 builder.Services.AddSingleton(_ => CreateCardEncryption(builder.Configuration.GetSection("CardEncryption")));
@@ -87,6 +93,19 @@ static EmbeddingClient? CreateEmbeddingClient(IConfigurationSection config)
     if (string.IsNullOrEmpty(endpoint) || string.IsNullOrEmpty(deployment)) return null;
 
     return new AzureOpenAIClient(new Uri(endpoint), new DefaultAzureCredential()).GetEmbeddingClient(deployment);
+}
+
+// The AI Search service, reached with the Managed Identity in Azure (or `az login` locally); key
+// login is off. Without an endpoint (local runs against Azurite) nothing is indexed.
+static BalanceIndex CreateBalanceIndex(IConfigurationSection config, TextEmbeddings embeddings, ILogger<BalanceIndex> logger)
+{
+    var endpoint = config["Endpoint"];
+    var indexName = config["IndexName"] ?? "balances";
+    var indexes = string.IsNullOrEmpty(endpoint)
+        ? null
+        : new SearchIndexClient(
+            new Uri(endpoint), new DefaultAzureCredential(), new SearchClientOptions { Serializer = BalanceIndex.Serializer });
+    return new BalanceIndex(indexes, indexName, embeddings, logger);
 }
 
 // Google only trusts the Function App's Managed Identity, so without a project (local runs) no
