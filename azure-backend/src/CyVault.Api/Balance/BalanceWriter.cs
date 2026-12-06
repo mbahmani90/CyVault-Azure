@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using Azure;
 using Azure.Data.Tables;
-using CyVault.Api.Assistant;
 
 namespace CyVault.Api.Balance;
 
@@ -36,7 +35,7 @@ public sealed record BalanceTotals(IReadOnlyDictionary<string, decimal> Amounts,
 /// is a batch of the balance and the totals, with the difference worked out from the row already
 /// stored, so sending the same save twice changes nothing the second time.
 /// </summary>
-public sealed class BalanceWriter(TableClient balances, TextEmbeddings embeddings)
+public sealed class BalanceWriter(TableClient balances)
 {
     // Enough for the sample balances, which save 10 at a time for one user.
     private const int MaxAttempts = 15;
@@ -53,24 +52,9 @@ public sealed class BalanceWriter(TableClient balances, TextEmbeddings embedding
         return new BalanceTotals(Parse(row), row?.OldestDate);
     }
 
-    /// <summary>
-    /// Stores the balance with the vector of its name and description, removing the row
-    /// <paramref name="replacesRowKey"/> when it moved.
-    /// </summary>
-    public async Task SaveAsync(BalanceEntity entity, CancellationToken cancellationToken, string? replacesRowKey = null)
-    {
-        entity.Vector = await VectorForAsync(entity, replacesRowKey ?? entity.RowKey, cancellationToken);
-        await WriteAsync(entity.PartitionKey, entity, replacesRowKey, cancellationToken);
-    }
-
-    // The row being replaced keeps its vector when its text hasn't changed (an edit of the amount
-    // or date, or a retried save), so the embedding model is called only for new text.
-    private async Task<byte[]?> VectorForAsync(BalanceEntity entity, string previousRowKey, CancellationToken cancellationToken)
-    {
-        var previous = await ReadRowAsync(entity.PartitionKey, previousRowKey, cancellationToken);
-        if (previous?.Vector is { } vector && previous.VectorText() == entity.VectorText()) return vector;
-        return await embeddings.TryEmbedAsync(entity.VectorText(), cancellationToken);
-    }
+    /// <summary>Stores the balance, removing the row <paramref name="replacesRowKey"/> when it moved.</summary>
+    public Task SaveAsync(BalanceEntity entity, CancellationToken cancellationToken, string? replacesRowKey = null) =>
+        WriteAsync(entity.PartitionKey, entity, replacesRowKey, cancellationToken);
 
     /// <summary>Deleting a row that isn't there does nothing.</summary>
     public Task DeleteAsync(string oid, string rowKey, CancellationToken cancellationToken) =>

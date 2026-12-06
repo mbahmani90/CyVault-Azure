@@ -76,7 +76,7 @@
   <text x="397" y="244" class="t-box">Balance</text>
   <text x="397" y="262" class="t-mono">me/balances</text>
   <text x="397" y="277" class="t-mono">me/balance-totals</text>
-  <text x="397" y="292" class="t-boxsub">BalanceWriter (embeds on save)</text>
+  <text x="397" y="292" class="t-boxsub">BalanceWriter</text>
 
   <rect x="495" y="222" width="175" height="78" rx="8" class="b-mod"/>
   <text x="582" y="244" class="t-box">Card</text>

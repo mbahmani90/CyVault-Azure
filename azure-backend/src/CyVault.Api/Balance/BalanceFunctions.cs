@@ -50,8 +50,7 @@ public sealed partial class BalanceFunctions(
             // can't reach another user's rows.
             string? continuationToken = req.Query["continuationToken"];
             await foreach (var page in balances
-                .QueryAsync<BalanceEntity>(
-                    BalanceWriter.RowsFilter(caller.ObjectId!), pageSize, BalanceEntity.ColumnsWithoutVector, cancellationToken)
+                .QueryAsync<BalanceEntity>(BalanceWriter.RowsFilter(caller.ObjectId!), pageSize, cancellationToken: cancellationToken)
                 .AsPages(continuationToken, pageSize))
             {
                 return new OkObjectResult(new BalancePageResponse(
@@ -62,8 +61,7 @@ public sealed partial class BalanceFunctions(
 
         var result = new List<BalanceResponse>();
         await foreach (var entity in balances.QueryAsync<BalanceEntity>(
-            BalanceWriter.RowsFilter(caller.ObjectId!), select: BalanceEntity.ColumnsWithoutVector,
-            cancellationToken: cancellationToken))
+            BalanceWriter.RowsFilter(caller.ObjectId!), cancellationToken: cancellationToken))
         {
             result.Add(ToResponse(entity));
         }

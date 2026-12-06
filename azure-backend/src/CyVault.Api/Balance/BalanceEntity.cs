@@ -48,24 +48,6 @@ public sealed class BalanceEntity : ITableEntity
 
     /// <summary>On a transfer or receive row, the transfer it came from; else empty.</summary>
     public string TransferId { get; set; } = "";
-
-    /// <summary>
-    /// The vector of the name and description, made by the embedding model on Foundry, for semantic
-    /// search: 1536 little-endian floats (about 6 KB). Null when it couldn't be made, and on rows
-    /// stored before this column existed.
-    /// </summary>
-    public byte[]? Vector { get; set; }
-
-    /// <summary>The text the vector is made from.</summary>
-    public string VectorText() => $"{Name}\n{Description}".Trim();
-
-    /// <summary>Every column except <see cref="Vector"/>: lists don't need it, and it's the bulk of a row.</summary>
-    public static readonly IReadOnlyList<string> ColumnsWithoutVector =
-    [
-        nameof(PartitionKey), nameof(RowKey), nameof(Timestamp), nameof(Name), nameof(Description),
-        nameof(Amount), nameof(Currency), nameof(Date), nameof(CardId), nameof(Type),
-        nameof(Counterparty), nameof(TransferId),
-    ];
 }
 
 /// <summary>

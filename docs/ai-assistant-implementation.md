@@ -11,9 +11,9 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
 3. **Role**: the Function's Managed Identity may call the Foundry model. ✅
 4. **Embedding model**: a second deployment in Foundry that turns text into vectors. ✅
 5. **Azure AI Search**: the search service and its roles for the Function. ✅
-6. **Balance vectors and index**: when a balance is saved, the Function embeds its name +
-   description, stores the vector in a new column of the balances table, and uploads the balance
-   with its vector to the AI Search index (deleted when the balance is deleted).
+6. **Balance index**: when a balance is saved, the Function embeds its name + description and
+   uploads the balance with its vector to the AI Search index (deleted when the balance is
+   deleted). The vector lives only in the index, not in the balances table.
 7. **Call the model**: the Function sends the question to the model and returns its answer.
 8. **Tools and the agent loop**: read-only tools over the user's own data, including
    `search_balances` (semantic search with the `oid` filter; code sums the matches).
@@ -134,28 +134,18 @@ registers it automatically.
 
 **Checked:** the Bicep compiles (`az bicep build`). Not provisioned yet.
 
-## Step 6a: Vector column on the balances table
+## Step 6a: Embedding client
 
-**What:** every saved balance now carries the vector of its name and description.
-- **`BalanceEntity.Vector`** ([BalanceEntity.cs](../azure-backend/src/CyVault.Api/Balance/BalanceEntity.cs)):
-  1536 little-endian floats stored as bytes (about 6 KB, under Table Storage's 64 KB limit per
-  column). Table Storage has no schema, so there's no migration: older rows simply have no
-  `Vector` until they're saved again or backfilled.
-- **`TextEmbeddings`** ([Assistant/TextEmbeddings.cs](../azure-backend/src/CyVault.Api/Assistant/TextEmbeddings.cs)):
-  calls `text-embedding-3-small` on Foundry with the `Azure.AI.OpenAI` SDK and the Function's
-  Managed Identity (`az login` locally). Configured from `Assistant__Endpoint` and
-  `Assistant__EmbeddingDeployment`.
-- **`BalanceWriter.SaveAsync`** ([BalanceWriter.cs](../azure-backend/src/CyVault.Api/Balance/BalanceWriter.cs)):
-  before writing, it reuses the stored vector when the name and description haven't changed (an
-  edit of the amount or date, a retried save), and otherwise embeds the new text. Every way of
-  saving a balance goes through it, including the rows a transfer writes.
-- **Lists skip the column:** `GET /me/balances` reads every column except `Vector`
-  (`BalanceEntity.ColumnsWithoutVector`), so pages stay as small as before.
+**What:** [`Assistant/TextEmbeddings.cs`](../azure-backend/src/CyVault.Api/Assistant/TextEmbeddings.cs)
+calls `text-embedding-3-small` on Foundry with the `Azure.AI.OpenAI` SDK and the Function's
+Managed Identity (`az login` locally), configured from `Assistant__Endpoint` and
+`Assistant__EmbeddingDeployment`. `TryEmbedAsync` returns the text's vector (1536 floats), or
+null when no endpoint is set (local runs against Azurite) or the call fails, with a warning
+logged.
 
-**If embedding fails** (or there's no endpoint, as in local runs against Azurite), the balance is
-still saved, without a vector, and a warning is logged. A save never fails because of the model.
+**Changed my mind on storing it:** a first version also kept each vector in a new `Vector` column
+of the balances table. It was removed: AI Search searches only its own index, so the vector is
+needed there and nowhere else. The balances table is unchanged. The only cost is that rebuilding
+the index means embedding every balance again.
 
-**Not yet (step 6b):** uploading balances and their vectors to the AI Search index, and removing
-them on delete.
-
-**Checked:** the project builds. Not run against Azure yet: the resources aren't provisioned.
+**Checked:** the project builds.

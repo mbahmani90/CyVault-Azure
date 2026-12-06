@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using OpenAI.Embeddings;
 
@@ -12,27 +11,22 @@ namespace CyVault.Api.Assistant;
 public sealed class TextEmbeddings(EmbeddingClient? client, ILogger<TextEmbeddings> logger)
 {
     /// <summary>
-    /// The text's vector as bytes (little-endian floats), ready for a Table Storage column; null
-    /// when no model is configured (local runs) or the call fails. A missing vector never blocks a
-    /// save: the row can be embedded again later.
+    /// The text's vector; null when no model is configured (local runs) or the call fails, so a
+    /// missing vector never blocks the caller.
     /// </summary>
-    public async Task<byte[]?> TryEmbedAsync(string text, CancellationToken cancellationToken)
+    public async Task<float[]?> TryEmbedAsync(string text, CancellationToken cancellationToken)
     {
         if (client is null || string.IsNullOrWhiteSpace(text)) return null;
 
         try
         {
             var embedding = await client.GenerateEmbeddingAsync(text, cancellationToken: cancellationToken);
-            return ToBytes(embedding.Value.ToFloats().Span);
+            return embedding.Value.ToFloats().ToArray();
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            logger.LogWarning(e, "Couldn't embed a text; it's saved without a vector");
+            logger.LogWarning(e, "Couldn't embed a text");
             return null;
         }
     }
-
-    public static byte[] ToBytes(ReadOnlySpan<float> vector) => MemoryMarshal.AsBytes(vector).ToArray();
-
-    public static float[] ToFloats(byte[] bytes) => MemoryMarshal.Cast<byte, float>(bytes).ToArray();
 }
