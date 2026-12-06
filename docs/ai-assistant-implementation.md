@@ -8,11 +8,11 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
 
 1. **Function stub**: a new function in the existing Function App. ✅
 2. **Foundry**: a Foundry resource and a model deployment in Bicep. ✅
-3. **Call the model**: a role for the Function's Managed Identity on the Foundry resource, then
-   the Function sends the question to the model and returns its answer.
-4. **Tools and the agent loop**: read-only tools over the user's own data (balances, cards,
+3. **Role**: the Function's Managed Identity may call the Foundry model. ✅
+4. **Call the model**: the Function sends the question to the model and returns its answer.
+5. **Tools and the agent loop**: read-only tools over the user's own data (balances, cards,
    transfers), always with the `oid` from the token.
-5. **App screen**: ask a question from the app and show the answer.
+6. **App screen**: ask a question from the app and show the answer.
 
 ## Step 1: Function stub
 
@@ -45,7 +45,7 @@ same Function App, so it deploys with the others and shares their Managed Identi
 - **azd outputs** `ASSISTANT_ENDPOINT` and `ASSISTANT_DEPLOYMENT`, for local runs.
 
 **Not yet:** no role on the Foundry resource, for the Function or for the developer. So nobody can
-call the model yet. The role comes with step 3, together with the code that calls it.
+call the model yet. The role is step 3.
 
 **Good to know:**
 - `GlobalStandard` keeps stored data in North Europe, but a request may be processed in any
@@ -56,5 +56,25 @@ call the model yet. The role comes with step 3, together with the code that call
 
 **Deploy:** this creates new resources, so it needs `azd provision` (or `azd up`), not just
 `azd deploy`. Check the azd tenant (`ENTRA_*` values) first.
+
+**Checked:** the Bicep compiles (`az bicep build`). Not provisioned yet.
+
+## Step 3: Role on the Foundry resource
+
+**What:** two role assignments in
+[`azure-backend/infra/resources.bicep`](../azure-backend/infra/resources.bicep), scoped to the
+Foundry resource only, with the built-in role **Cognitive Services OpenAI User**:
+- `foundryOpenAIUser`: for the Function's Managed Identity.
+- `developerFoundryOpenAIUser`: for the developer (`principalId`), only when it's set, so the
+  Function can run locally against the real model through `az login`. Same pattern as the
+  Storage and Key Vault roles.
+
+**What the role allows:** calling the deployed models (chat completions, embeddings). Not
+creating or changing deployments, reading keys (there are none) or changing the resource.
+
+**In code (next step):** the Function asks its Managed Identity for a token for
+`https://cognitiveservices.azure.com/.default` and calls `Assistant__Endpoint` with it.
+
+**Deploy:** `azd provision`. A new role can take a few minutes to apply after provisioning.
 
 **Checked:** the Bicep compiles (`az bicep build`). Not provisioned yet.

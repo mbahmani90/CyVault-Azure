@@ -33,6 +33,7 @@ var roles = {
   storageQueueDataContributor: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
   storageTableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
   keyVaultCryptoUser: '12338af0-0e69-4776-bea7-57ae8d297424'
+  cognitiveServicesOpenAIUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
 }
 
 // ---------- Monitoring ----------
@@ -294,8 +295,8 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Push__ServiceAccount: empty(googleProjectId) ? '' : 'fcm-sender@${googleProjectId}.iam.gserviceaccount.com'
       // Entra only allows identifier URIs that contain the tenant ID (or a verified domain).
       Push__Audience: 'api://${tenant().tenantId}/cyvault-fcm'
-      // Where the assistant's model is. The Function isn't allowed to call it yet: its role on
-      // the Foundry resource comes in a later step.
+      // Where the assistant's model is. The Function calls it with its Managed Identity
+      // (foundryOpenAIUser below).
       Assistant__Endpoint: 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
       Assistant__Deployment: foundry::assistantModel.name
     }
@@ -529,6 +530,29 @@ resource developerKeyVaultCryptoUser 'Microsoft.Authorization/roleAssignments@20
   scope: keyVault
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.keyVaultCryptoUser)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+// The Function may call the Foundry resource's models (chat completions, embeddings), nothing
+// more: it can't manage deployments, read keys or change the resource.
+resource foundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(foundry.id, functionApp.id, roles.cognitiveServicesOpenAIUser)
+  scope: foundry
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesOpenAIUser)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Lets the developer run the Function locally against the real model through `az login`.
+resource developerFoundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(foundry.id, principalId, roles.cognitiveServicesOpenAIUser)
+  scope: foundry
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesOpenAIUser)
     principalId: principalId
     principalType: 'User'
   }
