@@ -57,4 +57,6 @@ output AZURE_FUNCTION_APP_NAME string = resources.outputs.functionAppName
 output API_BASE_URL string = resources.outputs.apiBaseUrl
 output AVATAR_STORAGE_BLOB_URI string = resources.outputs.avatarBlobServiceUri
 output FUNCTION_PRINCIPAL_ID string = resources.outputs.functionPrincipalId
+output ASSISTANT_ENDPOINT string = resources.outputs.assistantEndpoint
+output ASSISTANT_DEPLOYMENT string = resources.outputs.assistantDeployment
 output AZURE_TENANT_ID string = tenant().tenantId

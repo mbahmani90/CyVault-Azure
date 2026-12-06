@@ -22,6 +22,9 @@ var challengeTableName = 'challenges'
 var pushTokenTableName = 'pushtokens'
 var cardKeyName = 'card-key'
 var deploymentContainerName = 'app-package'
+var assistantModelName = 'gpt-5.4-mini'
+var assistantModelVersion = '2026-03-17'
+var assistantModelCapacity = 10
 
 // Built-in role definition IDs
 var roles = {
@@ -167,6 +170,45 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   }
 }
 
+// ---------- AI assistant (Foundry) ----------
+
+// The Foundry resource that hosts the assistant's model. Key login is off: callers must use
+// Entra ID (the Function's Managed Identity), like every other resource here.
+resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
+  name: 'ai-cyvault-${token}'
+  location: location
+  tags: tags
+  kind: 'AIServices'
+  sku: { name: 'S0' }
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    customSubDomainName: 'ai-cyvault-${token}'
+    disableLocalAuth: true
+    allowProjectManagement: true
+    publicNetworkAccess: 'Enabled'
+  }
+
+  // The chat model the assistant calls. GlobalStandard is pay per token; capacity is in
+  // thousands of tokens per minute.
+  resource assistantModel 'deployments' = {
+    name: assistantModelName
+    sku: {
+      name: 'GlobalStandard'
+      capacity: assistantModelCapacity
+    }
+    properties: {
+      model: {
+        format: 'OpenAI'
+        name: assistantModelName
+        version: assistantModelVersion
+      }
+      versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    }
+  }
+}
+
 // ---------- Function App ----------
 
 resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
@@ -252,6 +294,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Push__ServiceAccount: empty(googleProjectId) ? '' : 'fcm-sender@${googleProjectId}.iam.gserviceaccount.com'
       // Entra only allows identifier URIs that contain the tenant ID (or a verified domain).
       Push__Audience: 'api://${tenant().tenantId}/cyvault-fcm'
+      // Where the assistant's model is. The Function isn't allowed to call it yet: its role on
+      // the Foundry resource comes in a later step.
+      Assistant__Endpoint: 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
+      Assistant__Deployment: foundry::assistantModel.name
     }
     dependsOn: [
       runtimeBlobOwner
@@ -494,3 +540,5 @@ output functionPrincipalId string = functionApp.identity.principalId
 output functionAppName string = functionApp.name
 output apiBaseUrl string = 'https://${functionApp.properties.defaultHostName}/api'
 output avatarBlobServiceUri string = avatarStorage.properties.primaryEndpoints.blob
+output assistantEndpoint string = 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
+output assistantDeployment string = foundry::assistantModel.name
