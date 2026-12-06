@@ -59,4 +59,6 @@ output AVATAR_STORAGE_BLOB_URI string = resources.outputs.avatarBlobServiceUri
 output FUNCTION_PRINCIPAL_ID string = resources.outputs.functionPrincipalId
 output ASSISTANT_ENDPOINT string = resources.outputs.assistantEndpoint
 output ASSISTANT_DEPLOYMENT string = resources.outputs.assistantDeployment
+output EMBEDDING_DEPLOYMENT string = resources.outputs.embeddingDeployment
+output SEARCH_ENDPOINT string = resources.outputs.searchEndpoint
 output AZURE_TENANT_ID string = tenant().tenantId

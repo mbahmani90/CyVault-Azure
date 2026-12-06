@@ -25,6 +25,10 @@ var deploymentContainerName = 'app-package'
 var assistantModelName = 'gpt-5.4-mini'
 var assistantModelVersion = '2026-03-17'
 var assistantModelCapacity = 10
+var embeddingModelName = 'text-embedding-3-small'
+var embeddingModelVersion = '1'
+var embeddingModelCapacity = 50
+var balanceIndexName = 'balances'
 
 // Built-in role definition IDs
 var roles = {
@@ -34,6 +38,8 @@ var roles = {
   storageTableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
   keyVaultCryptoUser: '12338af0-0e69-4776-bea7-57ae8d297424'
   cognitiveServicesOpenAIUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
+  searchIndexDataContributor: '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
+  searchServiceContributor: '7ca78c08-252a-4471-8644-bb5ff32d4ba0'
 }
 
 // ---------- Monitoring ----------
@@ -208,6 +214,46 @@ resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
       versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
     }
   }
+
+  // Turns text into vectors for semantic search over balances (1536 numbers per text).
+  // Deployments on one resource can't be created at the same time, hence the dependsOn.
+  resource embeddingModel 'deployments' = {
+    name: embeddingModelName
+    sku: {
+      name: 'GlobalStandard'
+      capacity: embeddingModelCapacity
+    }
+    properties: {
+      model: {
+        format: 'OpenAI'
+        name: embeddingModelName
+        version: embeddingModelVersion
+      }
+      versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    }
+    dependsOn: [
+      assistantModel
+    ]
+  }
+}
+
+// ---------- Semantic search (Azure AI Search) ----------
+
+// Holds the balances index: one document per balance with its vector, searched by the assistant.
+// The Function creates the index and uploads the documents itself (Bicep can't create indexes).
+// Always the Free tier (one per subscription), used by the debug environment only.
+// Key login is off: callers use Entra ID roles only.
+resource search 'Microsoft.Search/searchServices@2025-05-01' = {
+  name: 'srch-cyvault-${token}'
+  location: location
+  tags: tags
+  sku: { name: 'free' }
+  properties: {
+    replicaCount: 1
+    partitionCount: 1
+    disableLocalAuth: true
+    publicNetworkAccess: 'enabled'
+  }
 }
 
 // ---------- Function App ----------
@@ -299,6 +345,9 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       // (foundryOpenAIUser below).
       Assistant__Endpoint: 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
       Assistant__Deployment: foundry::assistantModel.name
+      Assistant__EmbeddingDeployment: foundry::embeddingModel.name
+      Search__Endpoint: 'https://${search.name}.search.windows.net'
+      Search__IndexName: balanceIndexName
     }
     dependsOn: [
       runtimeBlobOwner
@@ -558,6 +607,49 @@ resource developerFoundryOpenAIUser 'Microsoft.Authorization/roleAssignments@202
   }
 }
 
+// The Function may create the balances index (Search Service Contributor) and upload, delete and
+// search its documents (Search Index Data Contributor). Neither role reads admin keys.
+resource searchServiceContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(search.id, functionApp.id, roles.searchServiceContributor)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchServiceContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource searchIndexDataContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(search.id, functionApp.id, roles.searchIndexDataContributor)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchIndexDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Lets the developer run the Function locally against the real search service through `az login`.
+resource developerSearchServiceContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(search.id, principalId, roles.searchServiceContributor)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchServiceContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+resource developerSearchIndexDataContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(search.id, principalId, roles.searchIndexDataContributor)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchIndexDataContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
 // For the federated credential that lets the Function call Graph as the CyVault API app.
 output functionPrincipalId string = functionApp.identity.principalId
 
@@ -566,3 +658,5 @@ output apiBaseUrl string = 'https://${functionApp.properties.defaultHostName}/ap
 output avatarBlobServiceUri string = avatarStorage.properties.primaryEndpoints.blob
 output assistantEndpoint string = 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
 output assistantDeployment string = foundry::assistantModel.name
+output embeddingDeployment string = foundry::embeddingModel.name
+output searchEndpoint string = 'https://${search.name}.search.windows.net'

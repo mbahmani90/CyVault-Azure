@@ -9,10 +9,15 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
 1. **Function stub**: a new function in the existing Function App. ✅
 2. **Foundry**: a Foundry resource and a model deployment in Bicep. ✅
 3. **Role**: the Function's Managed Identity may call the Foundry model. ✅
-4. **Call the model**: the Function sends the question to the model and returns its answer.
-5. **Tools and the agent loop**: read-only tools over the user's own data (balances, cards,
-   transfers), always with the `oid` from the token.
-6. **App screen**: ask a question from the app and show the answer.
+4. **Embedding model**: a second deployment in Foundry that turns text into vectors. ✅
+5. **Azure AI Search**: the search service and its roles for the Function. ✅
+6. **Balance vectors and index**: when a balance is saved, the Function embeds its name +
+   description, stores the vector in a new column of the balances table, and uploads the balance
+   with its vector to the AI Search index (deleted when the balance is deleted).
+7. **Call the model**: the Function sends the question to the model and returns its answer.
+8. **Tools and the agent loop**: read-only tools over the user's own data, including
+   `search_balances` (semantic search with the `oid` filter; code sums the matches).
+9. **App screen**: ask a question from the app and show the answer.
 
 ## Step 1: Function stub
 
@@ -76,5 +81,55 @@ creating or changing deployments, reading keys (there are none) or changing the 
 `https://cognitiveservices.azure.com/.default` and calls `Assistant__Endpoint` with it.
 
 **Deploy:** `azd provision`. A new role can take a few minutes to apply after provisioning.
+
+**Checked:** the Bicep compiles (`az bicep build`). Not provisioned yet.
+
+## Step 4: Embedding model
+
+**Why:** questions like "how much did I spend on my car?" need semantic search over the
+balances' names and descriptions: "Galp fuel" or "oil change" never contain the word "car".
+Semantic search compares vectors, and an embedding model makes them.
+
+**What:** a second deployment on the same Foundry resource, in
+[`azure-backend/infra/resources.bicep`](../azure-backend/infra/resources.bicep):
+- **`text-embedding-3-small`** (version `1`), `GlobalStandard`, 50K tokens per minute. Each
+  text becomes 1536 numbers. It's the smaller, cheaper of the two embedding models North Europe
+  offers, and good enough for short texts like balance names and descriptions.
+- It waits for the chat model's deployment (`dependsOn`), because Azure can't create two
+  deployments on one resource at the same time.
+- **App setting** `Assistant__EmbeddingDeployment` and **azd output** `EMBEDDING_DEPLOYMENT`.
+
+**No new role:** the *Cognitive Services OpenAI User* role from step 3 covers every model on the
+resource, embeddings included.
+
+**Deploy:** `azd provision`.
+
+**Checked:** the Bicep compiles (`az bicep build`). Not provisioned yet.
+
+## Step 5: Azure AI Search
+
+**Why:** the vectors are searched here, never in Table Storage. AI Search finds the closest
+vectors without scanning them all, and filters by the user's `oid`.
+
+**What:** in [`azure-backend/infra/resources.bicep`](../azure-backend/infra/resources.bicep),
+under "Semantic search (Azure AI Search)":
+- **Search service** `srch-cyvault-<token>`, **Free tier** (50 MB, about 5,000 balances with
+  their vectors, no cost). Key login is off (`disableLocalAuth`): Entra ID roles only.
+- **Always Free, debug only.** Azure allows only one Free search service per subscription, and
+  the AI assistant is tried in the **debug** environment only. Don't provision it in dev (that
+  environment shares the subscription, so its Free service would fail), and never switch to a
+  paid tier.
+- **Roles** for the Function's Managed Identity, and for the developer for local runs:
+  - *Search Service Contributor*: create and update the `balances` index. Bicep can't create
+    indexes, so the Function does it in the next step.
+  - *Search Index Data Contributor*: upload, delete and search documents.
+- **App settings** `Search__Endpoint` and `Search__IndexName` (`balances`); **azd output**
+  `SEARCH_ENDPOINT`.
+- The diagram [azure-backend-architecture.svg](azure-backend-architecture.svg) shows it.
+
+**Good to know:** `Microsoft.Search` isn't registered on the subscription yet; the deployment
+registers it automatically.
+
+**Deploy:** `azd provision`.
 
 **Checked:** the Bicep compiles (`az bicep build`). Not provisioned yet.
