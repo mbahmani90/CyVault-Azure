@@ -1,8 +1,10 @@
+using Azure.AI.OpenAI;
 using Azure.Core;
 using Azure.Data.Tables;
 using Azure.Identity;
 using Azure.Monitor.OpenTelemetry.Exporter;
 using Azure.Storage.Blobs;
+using CyVault.Api.Assistant;
 using CyVault.Api.Balance;
 using CyVault.Api.Card;
 using CyVault.Api.Device;
@@ -18,6 +20,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Identity.Web;
 using OpenTelemetry;
+using OpenAI.Embeddings;
 using OpenTelemetry.Trace;
 
 var builder = FunctionsApplication.CreateBuilder(args);
@@ -44,6 +47,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddSingleton(_ => CreateAvatarContainer(builder.Configuration.GetSection("AvatarStorage")));
 builder.Services.AddSingleton(_ => CreateBalanceTable(builder.Configuration.GetSection("BalanceStorage")));
+builder.Services.AddSingleton(sp => new TextEmbeddings(
+    CreateEmbeddingClient(builder.Configuration.GetSection("Assistant")),
+    sp.GetRequiredService<ILogger<TextEmbeddings>>()));
 builder.Services.AddSingleton<BalanceWriter>();
 builder.Services.AddSingleton(_ => CreateCardTables(builder.Configuration.GetSection("CardStorage")));
 builder.Services.AddSingleton(_ => CreateCardEncryption(builder.Configuration.GetSection("CardEncryption")));
@@ -70,6 +76,18 @@ builder.Services.AddSingleton(sp => new SignInSessions(
     CreateGraphCredential(builder.Configuration.GetSection("AzureAd"), builder.Configuration.GetSection("Graph"))));
 
 builder.Build().Run();
+
+// The embedding model on Foundry, reached with the Managed Identity in Azure (or `az login`
+// locally); key login is off. Without an endpoint (local runs against Azurite) balances are saved
+// without a vector.
+static EmbeddingClient? CreateEmbeddingClient(IConfigurationSection config)
+{
+    var endpoint = config["Endpoint"];
+    var deployment = config["EmbeddingDeployment"];
+    if (string.IsNullOrEmpty(endpoint) || string.IsNullOrEmpty(deployment)) return null;
+
+    return new AzureOpenAIClient(new Uri(endpoint), new DefaultAzureCredential()).GetEmbeddingClient(deployment);
+}
 
 // Google only trusts the Function App's Managed Identity, so without a project (local runs) no
 // push is sent.

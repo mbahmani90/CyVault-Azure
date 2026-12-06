@@ -133,3 +133,29 @@ registers it automatically.
 **Deploy:** `azd provision`.
 
 **Checked:** the Bicep compiles (`az bicep build`). Not provisioned yet.
+
+## Step 6a: Vector column on the balances table
+
+**What:** every saved balance now carries the vector of its name and description.
+- **`BalanceEntity.Vector`** ([BalanceEntity.cs](../azure-backend/src/CyVault.Api/Balance/BalanceEntity.cs)):
+  1536 little-endian floats stored as bytes (about 6 KB, under Table Storage's 64 KB limit per
+  column). Table Storage has no schema, so there's no migration: older rows simply have no
+  `Vector` until they're saved again or backfilled.
+- **`TextEmbeddings`** ([Assistant/TextEmbeddings.cs](../azure-backend/src/CyVault.Api/Assistant/TextEmbeddings.cs)):
+  calls `text-embedding-3-small` on Foundry with the `Azure.AI.OpenAI` SDK and the Function's
+  Managed Identity (`az login` locally). Configured from `Assistant__Endpoint` and
+  `Assistant__EmbeddingDeployment`.
+- **`BalanceWriter.SaveAsync`** ([BalanceWriter.cs](../azure-backend/src/CyVault.Api/Balance/BalanceWriter.cs)):
+  before writing, it reuses the stored vector when the name and description haven't changed (an
+  edit of the amount or date, a retried save), and otherwise embeds the new text. Every way of
+  saving a balance goes through it, including the rows a transfer writes.
+- **Lists skip the column:** `GET /me/balances` reads every column except `Vector`
+  (`BalanceEntity.ColumnsWithoutVector`), so pages stay as small as before.
+
+**If embedding fails** (or there's no endpoint, as in local runs against Azurite), the balance is
+still saved, without a vector, and a warning is logged. A save never fails because of the model.
+
+**Not yet (step 6b):** uploading balances and their vectors to the AI Search index, and removing
+them on delete.
+
+**Checked:** the project builds. Not run against Azure yet: the resources aren't provisioned.
