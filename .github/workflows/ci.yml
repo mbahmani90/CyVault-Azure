@@ -1,10 +1,12 @@
 # The same checks as azure-pipelines.yml, plus E2E tests on an emulator, on every PR, every push
 # to main and manual runs:
-#   Changes ─► Build ─┬─► Unit tests   ─┐
-#                     ├─► Android Lint ─┼─► CI result
-#                     ├─► Code style   ─┤
-#                     ├─► SonarQube    ─┘
-#                     └─► E2E tests ─────► E2E result
+#   Changes ─┬─► Build ─┬─► Unit tests   ─┐
+#            │          ├─► Android Lint ─┤
+#            │          ├─► Code style   ─┼─► CI result
+#            │          ├─► SonarQube    ─┤
+#            │          └─► E2E tests ────┼──► E2E result
+#            └─► Backend tests ───────────┘
+# Build and its jobs run for app changes, Backend tests for azure-backend changes.
 # E2E needs the repository secrets E2E_EMAIL and E2E_PASSWORD (a test account in the debug Entra
 # tenant; the tests delete every balance on it).
 # SonarQube needs the repository secret SONAR_TOKEN and the repository variables SONAR_ORGANIZATION
@@ -32,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      backend: ${{ steps.filter.outputs.backend }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
@@ -48,6 +51,9 @@ jobs:
               - '!iosApp/**'
               - '!azure-backend/**'
               - '!amplify-backend/**'
+            backend:
+              - 'azure-backend/**'
+              - '!**/*.md'
 
   build:
     name: Build
@@ -231,10 +237,36 @@ jobs:
             if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then exit 1; fi
           done
 
+  # The Function App's tests: domain and API layers on fakes, the data layer on Azurite (local
+  # Table Storage). No Azure account or secret is needed.
+  backend-tests:
+    name: Backend tests
+    needs: changes
+    # A manual run always tests, like Build.
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite
+        ports: ["10002:10002"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test azure-backend/tests/CyVault.Api.Tests --logger trx --results-directory "$RUNNER_TEMP/backend-tests"
+      - name: Test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-reports
+          path: ${{ runner.temp }}/backend-tests/
+          retention-days: 7
+
   # One check for branch protection: passes when every job passed or was skipped (docs-only change).
   ci-result:
     name: CI result
-    needs: [changes, build, unit-tests, lint, code-style, sonarqube]
+    needs: [changes, build, unit-tests, lint, code-style, sonarqube, backend-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,50 @@
+# Backend tests, the same as the Backend tests job in .github/workflows/ci.yml: the Function App's
+# domain and API layers on fakes, its data layer on Azurite (local Table Storage). No Azure
+# account or secret is needed.
+# A pipeline of its own, as azure-pipelines.yml leaves out azure-backend/**: create it in Azure
+# DevOps from this file (Pipelines → New pipeline → Existing YAML file), and make its run a
+# required check on main next to CI result.
+
+trigger:
+  branches:
+    include: [ main ]
+  paths:
+    include: [ azure-backend/** ]
+    exclude: [ "**/*.md" ]
+
+pr:
+  branches:
+    include: [ main ]
+  paths:
+    include: [ azure-backend/** ]
+    exclude: [ "**/*.md" ]
+
+pool:
+  vmImage: ubuntu-latest
+
+resources:
+  containers:
+    - container: azurite
+      image: mcr.microsoft.com/azure-storage/azurite
+      ports: [ "10002:10002" ]
+
+jobs:
+  - job: BackendTests
+    displayName: Backend tests
+    timeoutInMinutes: 15
+    services:
+      azurite: azurite
+    steps:
+      - task: UseDotNet@2
+        displayName: Use .NET 10
+        inputs:
+          version: 10.0.x
+      - bash: dotnet test azure-backend/tests/CyVault.Api.Tests --logger trx --results-directory "$(Agent.TempDirectory)/backend-tests"
+        displayName: Run backend tests
+      - task: PublishTestResults@2
+        displayName: Publish test results
+        condition: succeededOrFailed()
+        inputs:
+          testResultsFormat: VSTest
+          testResultsFiles: "$(Agent.TempDirectory)/backend-tests/*.trx"
+          failTaskOnMissingResultsFile: true
