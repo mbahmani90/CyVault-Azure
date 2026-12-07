@@ -53,6 +53,12 @@ public sealed class FakeBalanceRepository : IBalanceRepository
         return Task.CompletedTask;
     }
 
+    public Task DeleteManyAsync(string oid, IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
+    {
+        foreach (var id in ids) rows.Remove((oid, id));
+        return Task.CompletedTask;
+    }
+
     private IEnumerable<BalanceRecord> Of(string oid) =>
         rows.Where(r => r.Key.Oid == oid).OrderBy(r => r.Key.Id, StringComparer.Ordinal).Select(r => r.Value);
 }

@@ -11,4 +11,11 @@ public sealed class DeleteBalance(IBalanceRepository repository, IBalanceSearchI
         await repository.DeleteAsync(oid, id, cancellationToken);
         await index.DeleteAsync(oid, id, cancellationToken);
     }
+
+    /// <summary>Deletes the balances in one write, all of them or none, then removes each from the index.</summary>
+    public async Task RunManyAsync(string oid, IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
+    {
+        await repository.DeleteManyAsync(oid, ids, cancellationToken);
+        foreach (var id in ids.Distinct()) await index.DeleteAsync(oid, id, cancellationToken);
+    }
 }

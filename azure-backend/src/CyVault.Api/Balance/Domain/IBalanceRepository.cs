@@ -9,6 +9,9 @@ public interface IBalanceRepository
     /// <summary>Most balances one page can hold.</summary>
     const int MaxPageSize = 1000;
 
+    /// <summary>Most balances one bulk delete can remove: a batch holds 100 rows, these and the totals.</summary>
+    const int MaxDeletesPerBatch = 99;
+
     /// <summary>All the user's balances, newest first.</summary>
     Task<IReadOnlyList<BalanceRecord>> ListAllAsync(string oid, CancellationToken cancellationToken);
 
@@ -27,4 +30,10 @@ public interface IBalanceRepository
 
     /// <summary>Deleting a balance that isn't there does nothing.</summary>
     Task DeleteAsync(string oid, string id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes up to <see cref="MaxDeletesPerBatch"/> balances with the totals: all of them or none.
+    /// Balances that aren't there are skipped.
+    /// </summary>
+    Task DeleteManyAsync(string oid, IReadOnlyCollection<string> ids, CancellationToken cancellationToken);
 }

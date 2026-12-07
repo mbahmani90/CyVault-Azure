@@ -70,4 +70,12 @@ public sealed class BalanceTotalsEntity : ITableEntity
 
     /// <summary>When the user's oldest balance happened; null when they have none.</summary>
     public DateTimeOffset? OldestDate { get; set; }
+
+    /// <summary>
+    /// How these totals were made. One older than <see cref="CurrentVersion"/> was started before
+    /// the balances already stored were counted, so it's rebuilt from them.
+    /// </summary>
+    public int Version { get; set; }
+
+    public const int CurrentVersion = 1;
 }

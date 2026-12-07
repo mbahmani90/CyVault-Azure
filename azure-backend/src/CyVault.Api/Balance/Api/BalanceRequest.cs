@@ -13,3 +13,6 @@ public sealed record BalanceRequest(
     string? CardId,
     string? Type,
     string? Id = null);
+
+/// <summary>The balances to delete in one request.</summary>
+public sealed record DeleteBalancesRequest(List<string>? Ids);

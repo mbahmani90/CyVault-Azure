@@ -55,19 +55,37 @@ public sealed class TableBalanceRepository(TableClient balances) : IBalanceRepos
         var stored = await balances.GetEntityIfExistsAsync<BalanceTotalsEntity>(
             oid, BalanceTotalsEntity.Key, cancellationToken: cancellationToken);
         var row = stored.HasValue ? stored.Value : null;
-        return new BalanceTotals(Parse(row), row?.OldestDate);
+        if (row?.Version >= BalanceTotalsEntity.CurrentVersion) return new BalanceTotals(Parse(row), row.OldestDate);
+
+        var rebuilt = await RebuildAsync(oid, cancellationToken);
+        try
+        {
+            await StoreAsync(oid, rebuilt, row, cancellationToken);
+        }
+        // A write got in first and stored totals of its own; the next read finds them.
+        catch (RequestFailedException e) when (e.Status is 409 or 412)
+        {
+        }
+        return rebuilt;
     }
 
     public Task SaveAsync(BalanceRecord balance, string? replacesId, CancellationToken cancellationToken) =>
-        WriteAsync(balance.Oid, BalanceEntityMapper.ToEntity(balance), replacesId, cancellationToken);
+        WriteAsync(balance.Oid, BalanceEntityMapper.ToEntity(balance), replacesId is null ? [] : [replacesId], cancellationToken);
 
     public Task DeleteAsync(string oid, string id, CancellationToken cancellationToken) =>
-        WriteAsync(oid, null, id, cancellationToken);
+        WriteAsync(oid, null, [id], cancellationToken);
+
+    public Task DeleteManyAsync(string oid, IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ids.Count, IBalanceRepository.MaxDeletesPerBatch);
+        return WriteAsync(oid, null, ids, cancellationToken);
+    }
 
     private async Task WriteAsync(
-        string oid, BalanceEntity? saved, string? removedRowKey, CancellationToken cancellationToken)
+        string oid, BalanceEntity? saved, IReadOnlyCollection<string> removedRowKeys, CancellationToken cancellationToken)
     {
-        if (removedRowKey == saved?.RowKey) removedRowKey = null;
+        // A batch can't name a row twice, and the saved row isn't removed.
+        var removedKeys = removedRowKeys.Where(key => key != saved?.RowKey).Distinct().ToList();
 
         for (var attempt = 1; ; attempt++)
         {
@@ -76,13 +94,18 @@ public sealed class TableBalanceRepository(TableClient balances) : IBalanceRepos
             var stored = await balances.GetEntityIfExistsAsync<BalanceTotalsEntity>(
                 oid, BalanceTotalsEntity.Key, cancellationToken: cancellationToken);
             var storedRow = stored.HasValue ? stored.Value : null;
-            var amounts = new Dictionary<string, decimal>(Parse(storedRow));
+            // Totals missing or made before every balance was counted start from the rows instead.
+            // The batch still checks the stored row, so a write landing during the scan is caught.
+            var current = storedRow?.Version >= BalanceTotalsEntity.CurrentVersion
+                ? new BalanceTotals(Parse(storedRow), storedRow.OldestDate)
+                : await RebuildAsync(oid, cancellationToken);
+            var amounts = new Dictionary<string, decimal>(current.Amounts);
             var actions = new List<TableTransactionAction>();
             var replacedRows = new List<BalanceEntity>();
 
-            if (removedRowKey is not null)
+            foreach (var removedKey in removedKeys)
             {
-                var removed = await ReadRowAsync(oid, removedRowKey, cancellationToken);
+                var removed = await ReadRowAsync(oid, removedKey, cancellationToken);
                 if (removed is not null)
                 {
                     Add(amounts, removed, -1);
@@ -103,16 +126,8 @@ public sealed class TableBalanceRepository(TableClient balances) : IBalanceRepos
             }
             if (actions.Count == 0) return;
 
-            var totalsRow = new BalanceTotalsEntity
-            {
-                PartitionKey = oid,
-                Totals = JsonSerializer.Serialize(amounts.ToDictionary(
-                    t => t.Key, t => t.Value.ToString(CultureInfo.InvariantCulture))),
-                OldestDate = await OldestDateAfterAsync(oid, storedRow?.OldestDate, saved, replacedRows, cancellationToken),
-            };
-            actions.Add(storedRow is not null
-                ? new TableTransactionAction(TableTransactionActionType.UpdateReplace, totalsRow, storedRow.ETag)
-                : new TableTransactionAction(TableTransactionActionType.Add, totalsRow));
+            var oldest = await OldestDateAfterAsync(oid, current.OldestDate, saved, replacedRows, cancellationToken);
+            actions.Add(TotalsAction(ToEntity(oid, new BalanceTotals(amounts, oldest)), storedRow));
 
             try
             {
@@ -151,6 +166,38 @@ public sealed class TableBalanceRepository(TableClient balances) : IBalanceRepos
         }
         return nextOldest;
     }
+
+    /// <summary>The totals worked out from every balance row the user has.</summary>
+    private async Task<BalanceTotals> RebuildAsync(string oid, CancellationToken cancellationToken)
+    {
+        var amounts = new Dictionary<string, decimal>();
+        DateTimeOffset? oldest = null;
+        await foreach (var row in balances.QueryAsync<BalanceEntity>(RowsFilter(oid), cancellationToken: cancellationToken))
+        {
+            Add(amounts, row, 1);
+            if (row.Date is { } date && (oldest is null || date < oldest)) oldest = date;
+        }
+        return new BalanceTotals(amounts, oldest);
+    }
+
+    private Task StoreAsync(
+        string oid, BalanceTotals totals, BalanceTotalsEntity? storedRow, CancellationToken cancellationToken) =>
+        balances.SubmitTransactionAsync([TotalsAction(ToEntity(oid, totals), storedRow)], cancellationToken);
+
+    private static BalanceTotalsEntity ToEntity(string oid, BalanceTotals totals) => new()
+    {
+        PartitionKey = oid,
+        Totals = JsonSerializer.Serialize(totals.Amounts.ToDictionary(
+            t => t.Key, t => t.Value.ToString(CultureInfo.InvariantCulture))),
+        OldestDate = totals.OldestDate,
+        Version = BalanceTotalsEntity.CurrentVersion,
+    };
+
+    // Replaces only the row that was read, or adds one only if none was there.
+    private static TableTransactionAction TotalsAction(BalanceTotalsEntity totals, BalanceTotalsEntity? storedRow) =>
+        storedRow is not null
+            ? new TableTransactionAction(TableTransactionActionType.UpdateReplace, totals, storedRow.ETag)
+            : new TableTransactionAction(TableTransactionActionType.Add, totals);
 
     private async Task<BalanceEntity?> ReadRowAsync(string oid, string rowKey, CancellationToken cancellationToken)
     {

@@ -137,6 +137,38 @@ public sealed class BalanceFunctions(
         return new NoContentResult();
     }
 
+    /// <summary>
+    /// Deletes the balances in <c>{ "ids": [...] }</c>, up to 99, together with the totals: all of
+    /// them or none. IDs that aren't there are skipped, so sending the same request again succeeds.
+    /// </summary>
+    [Function("DeleteBalances")]
+    public async Task<IActionResult> DeleteMany(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "me/balance-deletions")] HttpRequest req,
+        CancellationToken cancellationToken)
+    {
+        var caller = await CallerAuthentication.AuthenticateAsync(req.HttpContext, CallerAuthentication.BalanceScope);
+        if (caller.Failure is not null) return caller.Failure;
+
+        DeleteBalancesRequest? body;
+        try
+        {
+            body = await JsonSerializer.DeserializeAsync<DeleteBalancesRequest>(
+                req.Body, JsonSerializerOptions.Web, cancellationToken);
+        }
+        catch (JsonException)
+        {
+            body = null;
+        }
+        if (body?.Ids is not { Count: > 0 and <= IBalanceRepository.MaxDeletesPerBatch } ids)
+            return new BadRequestObjectResult(
+                $"The body must be JSON: {{ \"ids\": [...] }} with 1-{IBalanceRepository.MaxDeletesPerBatch} IDs.");
+        if (!ids.All(id => id is not null && BalanceKey.IsValid(id))) return InvalidId();
+
+        await deleteBalance.RunManyAsync(caller.ObjectId!, ids, cancellationToken);
+        logger.LogInformation("Deleted {Count} balances for {ObjectId}", ids.Count, caller.ObjectId);
+        return new NoContentResult();
+    }
+
     // The body, or null when it isn't a JSON object of the right shape.
     private static async Task<BalanceRequest?> ReadAsync(HttpRequest req, CancellationToken cancellationToken)
     {

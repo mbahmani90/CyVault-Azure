@@ -142,11 +142,13 @@ public sealed class TableBalanceRepositoryTests : IAsyncLifetime
         });
         await repository.SaveAsync(Balance("a", 10, March, BalanceTypes.Income), null, None);
 
-        // The legacy row isn't in the totals yet (it was written straight to the table), so
-        // deleting it takes -7.25 off: 10 - (-7.25).
+        // The first write counts the rows already stored, legacy one included: 10 - 7.25.
+        Assert.Equal(2.75m, (await Totals()).Amounts["EUR"]);
+
+        // Deleting it takes its -7.25 back off.
         await repository.DeleteAsync(Oid, key, None);
 
-        Assert.Equal(17.25m, (await Totals()).Amounts["EUR"]);
+        Assert.Equal(10m, (await Totals()).Amounts["EUR"]);
     }
 
     [Fact]
