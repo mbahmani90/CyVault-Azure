@@ -33,7 +33,7 @@ variables:
   GRADLE_USER_HOME: $(Pipeline.Workspace)/.gradle
   GRADLE_OPTS: -Dorg.gradle.daemon=false
   # Needs the SonarQube Cloud service connection below (see README); 'false' leaves the job out
-  sonarEnabled: true
+  sonarEnabled: false
   sonarServiceConnection: SonarCloud
   sonarOrganization: mbahmani90
   sonarProjectKey: mbahmani90_CyVault-Azure
