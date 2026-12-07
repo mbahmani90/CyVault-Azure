@@ -1,12 +1,9 @@
 # The same checks as azure-pipelines.yml, plus E2E tests on an emulator, on every PR, every push
 # to main and manual runs:
-#   Changes ─┬─► Build ─────────┬─► Unit tests                ─┐
-#            │                  ├─► Android Lint              ─┤
-#            │                  ├─► Code style                ─┤
-#            │                  ├─► SonarQube                 ─┤
-#            │                  └─► E2E tests ─► E2E result    ├─► CI result
-#            └─► Backend build ─┬─► Backend unit tests        ─┤
-#                               ├─► Backend integration tests ─┤
+#   Changes ─┬─► Build ─────────┬─► Unit tests, Android Lint, Code style, SonarQube ─┐
+#            │                  └─► E2E tests ─► E2E result                          ├─► CI result
+#            └─► Backend build ─┬─► Backend unit tests        ─┐                     │
+#                               ├─► Backend integration tests ─┼─► Backend result ───┘
 #                               └─► Backend code style        ─┘
 # Build and its jobs run for app changes, Backend build and its jobs for azure-backend changes.
 # E2E needs the repository secrets E2E_EMAIL and E2E_PASSWORD (a test account in the debug Entra
@@ -313,12 +310,26 @@ jobs:
           dotnet format azure-backend/src/CyVault.Api/CyVault.Api.csproj --verify-no-changes
           dotnet format azure-backend/tests/CyVault.Api.Tests/CyVault.Api.Tests.csproj --verify-no-changes
 
+  # The backend line's result, so CI result has one line from the backend. Backend build is in its
+  # needs too: when it fails, the jobs after it are skipped, which alone would pass.
+  backend-result:
+    name: Backend result
+    needs: [backend-build, backend-unit-tests, backend-integration-tests, backend-code-style]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then exit 1; fi
+          done
+
   # One check for branch protection: passes when every job passed or was skipped (docs-only change).
   ci-result:
     name: CI result
-    needs:
-      [changes, build, unit-tests, lint, code-style, sonarqube,
-       backend-build, backend-unit-tests, backend-integration-tests, backend-code-style]
+    needs: [changes, build, unit-tests, lint, code-style, sonarqube, backend-result]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
