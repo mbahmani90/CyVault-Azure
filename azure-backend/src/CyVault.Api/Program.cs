@@ -1,8 +1,12 @@
+using Azure.AI.OpenAI;
 using Azure.Core;
 using Azure.Data.Tables;
 using Azure.Identity;
 using Azure.Monitor.OpenTelemetry.Exporter;
+using Azure.Search.Documents;
+using Azure.Search.Documents.Indexes;
 using Azure.Storage.Blobs;
+using CyVault.Api.Assistant;
 using CyVault.Api.Balance;
 using CyVault.Api.Card;
 using CyVault.Api.Device;
@@ -44,6 +48,24 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddSingleton(_ => CreateAvatarContainer(builder.Configuration.GetSection("AvatarStorage")));
 builder.Services.AddSingleton(_ => CreateBalanceTable(builder.Configuration.GetSection("BalanceStorage")));
+var foundry = CreateFoundryClient(builder.Configuration.GetSection("Assistant"));
+builder.Services.AddSingleton(sp => new TextEmbeddings(
+    Deployment(builder.Configuration.GetSection("Assistant"), "EmbeddingDeployment") is { } embeddingModel
+        ? foundry?.GetEmbeddingClient(embeddingModel)
+        : null,
+    sp.GetRequiredService<ILogger<TextEmbeddings>>()));
+builder.Services.AddSingleton(sp => new AssistantTools(
+    sp.GetRequiredService<BalanceIndex>(), sp.GetRequiredService<TableClient>()));
+builder.Services.AddSingleton(sp => new AssistantChat(
+    Deployment(builder.Configuration.GetSection("Assistant"), "Deployment") is { } chatModel
+        ? foundry?.GetChatClient(chatModel)
+        : null,
+    sp.GetRequiredService<AssistantTools>(),
+    sp.GetRequiredService<ILogger<AssistantChat>>()));
+builder.Services.AddSingleton(sp => CreateBalanceIndex(
+    builder.Configuration.GetSection("Search"),
+    sp.GetRequiredService<TextEmbeddings>(),
+    sp.GetRequiredService<ILogger<BalanceIndex>>()));
 builder.Services.AddSingleton<BalanceWriter>();
 builder.Services.AddSingleton(_ => CreateCardTables(builder.Configuration.GetSection("CardStorage")));
 builder.Services.AddSingleton(_ => CreateCardEncryption(builder.Configuration.GetSection("CardEncryption")));
@@ -70,6 +92,35 @@ builder.Services.AddSingleton(sp => new SignInSessions(
     CreateGraphCredential(builder.Configuration.GetSection("AzureAd"), builder.Configuration.GetSection("Graph"))));
 
 builder.Build().Run();
+
+// The Foundry resource with the assistant's models, reached with the Managed Identity in Azure
+// (or `az login` locally); key login is off. Without an endpoint (local runs against Azurite) the
+// assistant has no model and balances aren't embedded. The SDK retries busy (429) and failed (5xx)
+// calls itself; the timeout stops one slow call from holding the request.
+static AzureOpenAIClient? CreateFoundryClient(IConfigurationSection config)
+{
+    var endpoint = config["Endpoint"];
+    if (string.IsNullOrEmpty(endpoint)) return null;
+
+    return new AzureOpenAIClient(
+        new Uri(endpoint), new DefaultAzureCredential(), new AzureOpenAIClientOptions { NetworkTimeout = TimeSpan.FromSeconds(30) });
+}
+
+static string? Deployment(IConfigurationSection config, string key) =>
+    string.IsNullOrEmpty(config[key]) ? null : config[key];
+
+// The AI Search service, reached with the Managed Identity in Azure (or `az login` locally); key
+// login is off. Without an endpoint (local runs against Azurite) nothing is indexed.
+static BalanceIndex CreateBalanceIndex(IConfigurationSection config, TextEmbeddings embeddings, ILogger<BalanceIndex> logger)
+{
+    var endpoint = config["Endpoint"];
+    var indexName = config["IndexName"] ?? "balances";
+    var indexes = string.IsNullOrEmpty(endpoint)
+        ? null
+        : new SearchIndexClient(
+            new Uri(endpoint), new DefaultAzureCredential(), new SearchClientOptions { Serializer = BalanceIndex.Serializer });
+    return new BalanceIndex(indexes, indexName, embeddings, logger);
+}
 
 // Google only trusts the Function App's Managed Identity, so without a project (local runs) no
 // push is sent.

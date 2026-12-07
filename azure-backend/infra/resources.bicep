@@ -22,6 +22,16 @@ var challengeTableName = 'challenges'
 var pushTokenTableName = 'pushtokens'
 var cardKeyName = 'card-key'
 var deploymentContainerName = 'app-package'
+var assistantModelName = 'gpt-5.4-mini'
+var assistantModelVersion = '2026-03-17'
+var assistantModelCapacity = 10
+var embeddingModelName = 'text-embedding-3-small'
+var embeddingModelVersion = '1'
+var embeddingModelCapacity = 50
+var balanceIndexName = 'balances'
+// Foundry lives apart from the rest: North Europe has no gpt-5.4-mini quota, Sweden Central has
+// Data Zone Standard quota for both models.
+var foundryLocation = 'swedencentral'
 
 // Built-in role definition IDs
 var roles = {
@@ -30,6 +40,9 @@ var roles = {
   storageQueueDataContributor: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
   storageTableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
   keyVaultCryptoUser: '12338af0-0e69-4776-bea7-57ae8d297424'
+  cognitiveServicesOpenAIUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
+  searchIndexDataContributor: '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
+  searchServiceContributor: '7ca78c08-252a-4471-8644-bb5ff32d4ba0'
 }
 
 // ---------- Monitoring ----------
@@ -167,6 +180,85 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   }
 }
 
+// ---------- AI assistant (Foundry) ----------
+
+// The Foundry resource that hosts the assistant's model. Key login is off: callers must use
+// Entra ID (the Function's Managed Identity), like every other resource here.
+resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
+  name: 'ai-cyvault-swc-${token}'
+  location: foundryLocation
+  tags: tags
+  kind: 'AIServices'
+  sku: { name: 'S0' }
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {
+    customSubDomainName: 'ai-cyvault-swc-${token}'
+    disableLocalAuth: true
+    allowProjectManagement: true
+    publicNetworkAccess: 'Enabled'
+  }
+
+  // The chat model the assistant calls. DataZoneStandard is pay per token, processed only inside
+  // the EU data zone; capacity is in thousands of tokens per minute.
+  resource assistantModel 'deployments' = {
+    name: assistantModelName
+    sku: {
+      name: 'DataZoneStandard'
+      capacity: assistantModelCapacity
+    }
+    properties: {
+      model: {
+        format: 'OpenAI'
+        name: assistantModelName
+        version: assistantModelVersion
+      }
+      versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    }
+  }
+
+  // Turns text into vectors for semantic search over balances (1536 numbers per text).
+  // Deployments on one resource can't be created at the same time, hence the dependsOn.
+  resource embeddingModel 'deployments' = {
+    name: embeddingModelName
+    sku: {
+      name: 'DataZoneStandard'
+      capacity: embeddingModelCapacity
+    }
+    properties: {
+      model: {
+        format: 'OpenAI'
+        name: embeddingModelName
+        version: embeddingModelVersion
+      }
+      versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    }
+    dependsOn: [
+      assistantModel
+    ]
+  }
+}
+
+// ---------- Semantic search (Azure AI Search) ----------
+
+// Holds the balances index: one document per balance with its vector, searched by the assistant.
+// The Function creates the index and uploads the documents itself (Bicep can't create indexes).
+// Always the Free tier (one per subscription), used by the debug environment only.
+// Key login is off: callers use Entra ID roles only.
+resource search 'Microsoft.Search/searchServices@2025-05-01' = {
+  name: 'srch-cyvault-${token}'
+  location: location
+  tags: tags
+  sku: { name: 'free' }
+  properties: {
+    replicaCount: 1
+    partitionCount: 1
+    disableLocalAuth: true
+    publicNetworkAccess: 'enabled'
+  }
+}
+
 // ---------- Function App ----------
 
 resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
@@ -252,6 +344,13 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Push__ServiceAccount: empty(googleProjectId) ? '' : 'fcm-sender@${googleProjectId}.iam.gserviceaccount.com'
       // Entra only allows identifier URIs that contain the tenant ID (or a verified domain).
       Push__Audience: 'api://${tenant().tenantId}/cyvault-fcm'
+      // Where the assistant's model is. The Function calls it with its Managed Identity
+      // (foundryOpenAIUser below).
+      Assistant__Endpoint: 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
+      Assistant__Deployment: foundry::assistantModel.name
+      Assistant__EmbeddingDeployment: foundry::embeddingModel.name
+      Search__Endpoint: 'https://${search.name}.search.windows.net'
+      Search__IndexName: balanceIndexName
     }
     dependsOn: [
       runtimeBlobOwner
@@ -488,9 +587,79 @@ resource developerKeyVaultCryptoUser 'Microsoft.Authorization/roleAssignments@20
   }
 }
 
+// The Function may call the Foundry resource's models (chat completions, embeddings), nothing
+// more: it can't manage deployments, read keys or change the resource.
+resource foundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(foundry.id, functionApp.id, roles.cognitiveServicesOpenAIUser)
+  scope: foundry
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesOpenAIUser)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Lets the developer run the Function locally against the real model through `az login`.
+resource developerFoundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(foundry.id, principalId, roles.cognitiveServicesOpenAIUser)
+  scope: foundry
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesOpenAIUser)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+// The Function may create the balances index (Search Service Contributor) and upload, delete and
+// search its documents (Search Index Data Contributor). Neither role reads admin keys.
+resource searchServiceContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(search.id, functionApp.id, roles.searchServiceContributor)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchServiceContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource searchIndexDataContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(search.id, functionApp.id, roles.searchIndexDataContributor)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchIndexDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Lets the developer run the Function locally against the real search service through `az login`.
+resource developerSearchServiceContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(search.id, principalId, roles.searchServiceContributor)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchServiceContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+resource developerSearchIndexDataContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(search.id, principalId, roles.searchIndexDataContributor)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchIndexDataContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
 // For the federated credential that lets the Function call Graph as the CyVault API app.
 output functionPrincipalId string = functionApp.identity.principalId
 
 output functionAppName string = functionApp.name
 output apiBaseUrl string = 'https://${functionApp.properties.defaultHostName}/api'
 output avatarBlobServiceUri string = avatarStorage.properties.primaryEndpoints.blob
+output assistantEndpoint string = 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
+output assistantDeployment string = foundry::assistantModel.name
+output embeddingDeployment string = foundry::embeddingModel.name
+output searchEndpoint string = 'https://${search.name}.search.windows.net'

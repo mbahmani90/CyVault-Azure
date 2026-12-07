@@ -35,7 +35,7 @@ public sealed record BalanceTotals(IReadOnlyDictionary<string, decimal> Amounts,
 /// is a batch of the balance and the totals, with the difference worked out from the row already
 /// stored, so sending the same save twice changes nothing the second time.
 /// </summary>
-public sealed class BalanceWriter(TableClient balances)
+public sealed class BalanceWriter(TableClient balances, BalanceIndex index)
 {
     // Enough for the sample balances, which save 10 at a time for one user.
     private const int MaxAttempts = 15;
@@ -52,13 +52,24 @@ public sealed class BalanceWriter(TableClient balances)
         return new BalanceTotals(Parse(row), row?.OldestDate);
     }
 
-    /// <summary>Stores the balance, removing the row <paramref name="replacesRowKey"/> when it moved.</summary>
-    public Task SaveAsync(BalanceEntity entity, CancellationToken cancellationToken, string? replacesRowKey = null) =>
-        WriteAsync(entity.PartitionKey, entity, replacesRowKey, cancellationToken);
+    /// <summary>
+    /// Stores the balance, removing the row <paramref name="replacesRowKey"/> when it moved, then
+    /// copies it to the search index.
+    /// </summary>
+    public async Task SaveAsync(BalanceEntity entity, CancellationToken cancellationToken, string? replacesRowKey = null)
+    {
+        await WriteAsync(entity.PartitionKey, entity, replacesRowKey, cancellationToken);
+        if (replacesRowKey is not null && replacesRowKey != entity.RowKey)
+            await index.DeleteAsync(entity.PartitionKey, replacesRowKey, cancellationToken);
+        await index.SaveAsync(entity, cancellationToken);
+    }
 
     /// <summary>Deleting a row that isn't there does nothing.</summary>
-    public Task DeleteAsync(string oid, string rowKey, CancellationToken cancellationToken) =>
-        WriteAsync(oid, null, rowKey, cancellationToken);
+    public async Task DeleteAsync(string oid, string rowKey, CancellationToken cancellationToken)
+    {
+        await WriteAsync(oid, null, rowKey, cancellationToken);
+        await index.DeleteAsync(oid, rowKey, cancellationToken);
+    }
 
     private async Task WriteAsync(
         string oid, BalanceEntity? saved, string? removedRowKey, CancellationToken cancellationToken)

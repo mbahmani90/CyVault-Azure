@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" width="1000" height="470" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>Semantic search over balances</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <style>
+      .t-title { font-size: 22px; font-weight: 700; fill: #0F172A; }
+      .t-sub { font-size: 12.5px; fill: #64748B; }
+      .t-panel { font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .t-box { font-size: 14px; font-weight: 700; fill: #0F172A; text-anchor: middle; }
+      .t-boxsub { font-size: 11.5px; fill: #475569; text-anchor: middle; }
+      .t-lbl { font-size: 11.5px; fill: #334155; text-anchor: middle; }
+      .panel { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 1.2; }
+      .b-app { fill: #E0EDFF; stroke: #2563EB; stroke-width: 1.4; }
+      .b-ai { fill: #CCFBF1; stroke: #0D9488; stroke-width: 1.4; }
+      .b-tbl { fill: #FFF1DC; stroke: #D97706; stroke-width: 1.4; }
+      .b-srch { fill: #FEF9C3; stroke: #CA8A04; stroke-width: 1.6; }
+      .b-res { fill: #DCFCE7; stroke: #16A34A; stroke-width: 1.4; }
+      .req { stroke: #475569; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1000" height="470" fill="#F8FAFC"/>
+
+  <text x="30" y="36" class="t-title">Semantic search over balances</text>
+  <text x="30" y="58" class="t-sub">The embedding model makes vectors · AI Search compares them · the vector lives only in the index</text>
+
+  <!-- ===== 1. When a balance is saved ===== -->
+  <rect x="20" y="76" width="960" height="166" rx="10" class="panel"/>
+  <text x="36" y="100" class="t-panel">1. When a balance is saved</text>
+
+  <rect x="40" y="120" width="170" height="80" rx="8" class="b-app"/>
+  <text x="125" y="155" class="t-box">Balance</text>
+  <text x="125" y="174" class="t-boxsub">"Banana 1 kg"</text>
+
+  <rect x="270" y="120" width="190" height="80" rx="8" class="b-ai"/>
+  <text x="365" y="155" class="t-box">Embedding model</text>
+  <text x="365" y="174" class="t-boxsub">text → vector</text>
+
+  <rect x="530" y="120" width="190" height="80" rx="8" class="b-srch"/>
+  <text x="625" y="150" class="t-box">AI Search index</text>
+  <text x="625" y="169" class="t-boxsub">text + vector + oid</text>
+
+  <line x1="210" y1="160" x2="268" y2="160" class="req"/>
+  <line x1="460" y1="160" x2="528" y2="160" class="req"/>
+  <text x="750" y="154" class="t-lbl" style="text-anchor:start">the only place the vector lives;</text>
+  <text x="750" y="172" class="t-lbl" style="text-anchor:start">the balances table stays as it is</text>
+
+  <!-- ===== 2. When the user asks ===== -->
+  <rect x="20" y="258" width="960" height="190" rx="10" class="panel"/>
+  <text x="36" y="282" class="t-panel">2. When the user asks "how much did I spend on fruit?"</text>
+
+  <rect x="40" y="304" width="170" height="80" rx="8" class="b-app"/>
+  <text x="125" y="339" class="t-box">Search text</text>
+  <text x="125" y="358" class="t-boxsub">"fruit"</text>
+
+  <rect x="270" y="304" width="190" height="80" rx="8" class="b-ai"/>
+  <text x="365" y="339" class="t-box">Embedding model</text>
+  <text x="365" y="358" class="t-boxsub">"fruit" → vector</text>
+
+  <rect x="530" y="304" width="190" height="80" rx="8" class="b-srch"/>
+  <text x="625" y="332" class="t-box">AI Search</text>
+  <text x="625" y="351" class="t-boxsub">finds the closest vectors</text>
+  <text x="625" y="367" class="t-boxsub">in the index, only this oid</text>
+
+  <rect x="780" y="304" width="180" height="80" rx="8" class="b-res"/>
+  <text x="870" y="332" class="t-box">Matches</text>
+  <text x="870" y="351" class="t-boxsub">banana, apple, peach…</text>
+  <text x="870" y="367" class="t-boxsub">→ code sums them</text>
+
+  <line x1="210" y1="344" x2="268" y2="344" class="req"/>
+  <line x1="460" y1="344" x2="528" y2="344" class="req"/>
+  <line x1="720" y1="344" x2="778" y2="344" class="req"/>
+
+  <text x="500" y="420" class="t-lbl">"banana", "apple" and "peach" never contain the word "fruit": their vectors are simply close to the vector of "fruit".</text>
+</svg>
