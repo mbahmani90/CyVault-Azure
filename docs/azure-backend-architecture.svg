@@ -81,7 +81,7 @@
   <rect x="495" y="222" width="175" height="78" rx="8" class="b-mod"/>
   <text x="582" y="244" class="t-box">Card</text>
   <text x="582" y="262" class="t-mono">me/cards</text>
-  <text x="582" y="280" class="t-boxsub">CardEncryption</text>
+  <text x="582" y="280" class="t-boxsub">Api · Domain · Data layers</text>
   <text x="582" y="294" class="t-boxsub">(envelope encryption)</text>
 
   <rect x="310" y="310" width="175" height="78" rx="8" class="b-mod"/>

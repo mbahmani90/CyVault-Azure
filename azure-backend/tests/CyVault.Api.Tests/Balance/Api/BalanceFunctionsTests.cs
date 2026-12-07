@@ -1,14 +1,10 @@
-using System.Security.Claims;
-using System.Text;
 using CyVault.Api.Auth;
 using CyVault.Api.Balance.Api;
 using CyVault.Api.Balance.Domain;
 using CyVault.Api.Balance.Domain.UseCases;
 using CyVault.Api.Tests.Fakes;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CyVault.Api.Tests.Balance.Api;
@@ -188,31 +184,6 @@ public sealed class BalanceFunctionsTests
     }
 
     private static HttpRequest Request(
-        string? body = null, bool signedIn = true, string scope = CallerAuthentication.BalanceScope, string query = "")
-    {
-        var services = new ServiceCollection()
-            .AddSingleton<IAuthenticationService>(new FakeAuthentication(signedIn ? User(scope) : null))
-            .BuildServiceProvider();
-        var http = new DefaultHttpContext { RequestServices = services };
-        http.Request.QueryString = new QueryString(query);
-        http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body ?? ""));
-        return http.Request;
-    }
-
-    private static ClaimsPrincipal User(string scope) => new(new ClaimsIdentity(
-        [new Claim("oid", Oid), new Claim("scp", scope)], "Bearer"));
-
-    /// <summary>Stands in for the JWT bearer handler: the token is either valid for this user or missing.</summary>
-    private sealed class FakeAuthentication(ClaimsPrincipal? user) : IAuthenticationService
-    {
-        public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme) =>
-            Task.FromResult(user is null
-                ? AuthenticateResult.NoResult()
-                : AuthenticateResult.Success(new AuthenticationTicket(user, scheme ?? "Bearer")));
-
-        public Task ChallengeAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
-        public Task ForbidAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
-        public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties) => Task.CompletedTask;
-        public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => Task.CompletedTask;
-    }
+        string? body = null, bool signedIn = true, string scope = CallerAuthentication.BalanceScope, string query = "") =>
+        FakeHttp.Request(body, signedIn ? Oid : null, scope, query);
 }

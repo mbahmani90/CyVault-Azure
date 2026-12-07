@@ -10,7 +10,9 @@ using CyVault.Api.Assistant;
 using CyVault.Api.Balance.Data;
 using CyVault.Api.Balance.Domain;
 using CyVault.Api.Balance.Domain.UseCases;
-using CyVault.Api.Card;
+using CyVault.Api.Card.Data;
+using CyVault.Api.Card.Domain;
+using CyVault.Api.Card.Domain.UseCases;
 using CyVault.Api.Device;
 using CyVault.Api.Push;
 using CyVault.Api.Session;
@@ -78,7 +80,13 @@ builder.Services.AddSingleton<GetBalance>();
 builder.Services.AddSingleton<SaveBalance>();
 builder.Services.AddSingleton<DeleteBalance>();
 builder.Services.AddSingleton(_ => CreateCardTables(builder.Configuration.GetSection("CardStorage")));
-builder.Services.AddSingleton(_ => CreateCardEncryption(builder.Configuration.GetSection("CardEncryption")));
+builder.Services.AddSingleton<ICardEncryption>(_ => CreateCardEncryption(builder.Configuration.GetSection("CardEncryption")));
+// Cards, layer by layer, as for balances.
+builder.Services.AddSingleton<ICardRepository, TableCardRepository>();
+builder.Services.AddSingleton<IPhoneLinks, TablePhoneLinks>();
+builder.Services.AddSingleton<ListCards>();
+builder.Services.AddSingleton<SaveCard>();
+builder.Services.AddSingleton<DeleteCard>();
 builder.Services.AddSingleton(_ => CreateTransferTable(builder.Configuration.GetSection("TransferStorage")));
 builder.Services.AddSingleton(_ => CreateDeviceTable(builder.Configuration.GetSection("DeviceStorage")));
 builder.Services.AddSingleton(_ => CreateChallengeTable(builder.Configuration.GetSection("ChallengeStorage")));
@@ -293,10 +301,10 @@ static DeviceTable CreateDeviceTable(IConfigurationSection config)
 
 // The Managed Identity in Azure; locally, the developer's `az login`, which Bicep gives the same
 // role on the vault. There's no local Key Vault emulator, so local runs use the real vault.
-static CardEncryption CreateCardEncryption(IConfigurationSection config)
+static KeyVaultCardEncryption CreateCardEncryption(IConfigurationSection config)
 {
     var keyId = config["KeyId"] ?? throw new InvalidOperationException("Set CardEncryption:KeyId to card-key's URI.");
-    return new CardEncryption(new Uri(keyId), new DefaultAzureCredential());
+    return new KeyVaultCardEncryption(new Uri(keyId), new DefaultAzureCredential());
 }
 
 static BlobContainerClient CreateAvatarContainer(IConfigurationSection config)
