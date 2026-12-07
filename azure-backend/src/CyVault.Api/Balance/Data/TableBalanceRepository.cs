@@ -2,58 +2,53 @@ using System.Globalization;
 using System.Text.Json;
 using Azure;
 using Azure.Data.Tables;
+using CyVault.Api.Balance.Domain;
 
-namespace CyVault.Api.Balance;
-
-/// <summary>
-/// One user's total per currency and oldest balance date: a row in their own partition, so a single
-/// batch can change it together with a balance. Balance IDs can't contain '~', so no route can reach
-/// this row.
-/// </summary>
-public sealed class BalanceTotalsEntity : ITableEntity
-{
-    /// <summary>Sorts after every balance's RowKey, which starts with a digit.</summary>
-    public const string Key = "~totals";
-
-    public string PartitionKey { get; set; } = "";
-    public string RowKey { get; set; } = Key;
-    public DateTimeOffset? Timestamp { get; set; }
-    public ETag ETag { get; set; }
-
-    /// <summary>Currency to invariant decimal string, as JSON: a double would round money.</summary>
-    public string Totals { get; set; } = "{}";
-
-    /// <summary>When the user's oldest balance happened; null when they have none.</summary>
-    public DateTimeOffset? OldestDate { get; set; }
-
-    /// <summary>
-    /// How these totals were made. One older than <see cref="CurrentVersion"/> was started before
-    /// the balances already stored were counted, so it's rebuilt from them.
-    /// </summary>
-    public int Version { get; set; }
-
-    public const int CurrentVersion = 1;
-}
-
-/// <summary>What a user's balances add up to per currency, and when the oldest one happened.</summary>
-public sealed record BalanceTotals(IReadOnlyDictionary<string, decimal> Amounts, DateTimeOffset? OldestDate);
+namespace CyVault.Api.Balance.Data;
 
 /// <summary>
-/// The one place that changes a user's balance rows, so their totals can't fall behind. Every write
-/// is a batch of the balance and the totals, with the difference worked out from the row already
-/// stored, so sending the same save twice changes nothing the second time.
+/// The balances table: the one place that changes a user's balance rows, so their totals can't fall
+/// behind. Every write is a batch of the balance and the totals, with the difference worked out from
+/// the row already stored, so sending the same save twice changes nothing the second time.
 /// </summary>
-public sealed class BalanceWriter(TableClient balances)
+public sealed class TableBalanceRepository(TableClient balances) : IBalanceRepository
 {
     // Enough for the sample balances, which save 10 at a time for one user.
     private const int MaxAttempts = 15;
 
-    /// <summary>A batch holds 100 rows: these and the totals.</summary>
-    public const int MaxDeletesPerBatch = 99;
-
     /// <summary>Everything in the partition except the totals row, as the table orders it.</summary>
-    public static string RowsFilter(string oid) =>
+    private static string RowsFilter(string oid) =>
         TableClient.CreateQueryFilter($"PartitionKey eq {oid} and RowKey lt {"~"}");
+
+    public async Task<IReadOnlyList<BalanceRecord>> ListAllAsync(string oid, CancellationToken cancellationToken)
+    {
+        var result = new List<BalanceRecord>();
+        await foreach (var entity in balances.QueryAsync<BalanceEntity>(RowsFilter(oid), cancellationToken: cancellationToken))
+        {
+            result.Add(BalanceEntityMapper.ToDomain(entity));
+        }
+        return result;
+    }
+
+    public async Task<BalancePage> ListPageAsync(
+        string oid, int pageSize, string? continuationToken, CancellationToken cancellationToken)
+    {
+        // The filter stays the caller's partition whatever the token says, so a changed token
+        // can't reach another user's rows.
+        await foreach (var page in balances
+            .QueryAsync<BalanceEntity>(RowsFilter(oid), pageSize, cancellationToken: cancellationToken)
+            .AsPages(continuationToken, pageSize))
+        {
+            return new BalancePage(page.Values.Select(BalanceEntityMapper.ToDomain).ToList(), page.ContinuationToken);
+        }
+        return new BalancePage([], null);
+    }
+
+    public async Task<BalanceRecord?> GetAsync(string oid, string id, CancellationToken cancellationToken)
+    {
+        var row = await ReadRowAsync(oid, id, cancellationToken);
+        return row is null ? null : BalanceEntityMapper.ToDomain(row);
+    }
 
     public async Task<BalanceTotals> GetTotalsAsync(string oid, CancellationToken cancellationToken)
     {
@@ -74,22 +69,16 @@ public sealed class BalanceWriter(TableClient balances)
         return rebuilt;
     }
 
-    /// <summary>Stores the balance, removing the row <paramref name="replacesRowKey"/> when it moved.</summary>
-    public Task SaveAsync(BalanceEntity entity, CancellationToken cancellationToken, string? replacesRowKey = null) =>
-        WriteAsync(entity.PartitionKey, entity, replacesRowKey is null ? [] : [replacesRowKey], cancellationToken);
+    public Task SaveAsync(BalanceRecord balance, string? replacesId, CancellationToken cancellationToken) =>
+        WriteAsync(balance.Oid, BalanceEntityMapper.ToEntity(balance), replacesId is null ? [] : [replacesId], cancellationToken);
 
-    /// <summary>Deleting a row that isn't there does nothing.</summary>
-    public Task DeleteAsync(string oid, string rowKey, CancellationToken cancellationToken) =>
-        WriteAsync(oid, null, [rowKey], cancellationToken);
+    public Task DeleteAsync(string oid, string id, CancellationToken cancellationToken) =>
+        WriteAsync(oid, null, [id], cancellationToken);
 
-    /// <summary>
-    /// Deletes up to <see cref="MaxDeletesPerBatch"/> rows in one batch with the totals: all of them
-    /// or none. Rows that aren't there are skipped.
-    /// </summary>
-    public Task DeleteManyAsync(string oid, IReadOnlyCollection<string> rowKeys, CancellationToken cancellationToken)
+    public Task DeleteManyAsync(string oid, IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rowKeys.Count, MaxDeletesPerBatch);
-        return WriteAsync(oid, null, rowKeys, cancellationToken);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ids.Count, IBalanceRepository.MaxDeletesPerBatch);
+        return WriteAsync(oid, null, ids, cancellationToken);
     }
 
     private async Task WriteAsync(
@@ -226,7 +215,7 @@ public sealed class BalanceWriter(TableClient balances)
     // A currency at zero is dropped, so one with no balances left doesn't stay in the total.
     private static void Add(Dictionary<string, decimal> amounts, BalanceEntity row, int sign)
     {
-        var total = amounts.GetValueOrDefault(row.Currency) + sign * BalanceTypes.SignedAmount(row);
+        var total = amounts.GetValueOrDefault(row.Currency) + sign * BalanceEntityMapper.ToDomain(row).SignedAmount;
         if (total == 0) amounts.Remove(row.Currency);
         else amounts[row.Currency] = total;
     }

@@ -1,4 +1,4 @@
-# Android CI, the same as .github/workflows/ci.yml:
+# Android CI, the same as .github/workflows/ci.yml (backend tests: azure-pipelines-backend.yml):
 #   Build ─┬─► Verify: Unit tests, Android Lint, Code style, SonarQube ─► CI result
 #          └─► E2E tests ─► E2E result
 # Make "CI result" the one required check on main. E2E signs in with the secret pipeline

@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 800" width="1040" height="800" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>RAG on Azure: indexing and answering a question</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0284C7"/>
+    </marker>
+    <style>
+      .t-title { font-size: 22px; font-weight: 700; fill: #0F172A; }
+      .t-sub { font-size: 12.5px; fill: #64748B; }
+      .t-panel { font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .t-box { font-size: 14px; font-weight: 700; fill: #0F172A; text-anchor: middle; }
+      .t-boxsub { font-size: 11.5px; fill: #475569; text-anchor: middle; }
+      .t-lbl { font-size: 11.5px; fill: #334155; }
+      .t-lblc { font-size: 11.5px; fill: #334155; text-anchor: middle; }
+      .t-dash { font-size: 11px; fill: #0284C7; font-style: italic; }
+      .t-num { font-size: 11px; font-weight: 700; fill: #FFFFFF; text-anchor: middle; }
+      .t-note { font-size: 12px; fill: #1E293B; }
+      .panel { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 1.2; }
+      .b-doc { fill: #F1F5F9; stroke: #64748B; stroke-width: 1.4; }
+      .b-app { fill: #E0EDFF; stroke: #2563EB; stroke-width: 1.4; }
+      .b-ai  { fill: #CCFBF1; stroke: #0D9488; stroke-width: 1.4; }
+      .b-srch { fill: #FEF9C3; stroke: #CA8A04; stroke-width: 1.4; }
+      .req { stroke: #475569; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+      .same { stroke: #0284C7; stroke-width: 1.4; fill: none; stroke-dasharray: 6 4; }
+      .num { fill: #0F172A; }
+    </style>
+  </defs>
+
+  <rect width="1040" height="800" fill="#F8FAFC"/>
+
+  <!-- Title -->
+  <text x="40" y="36" class="t-title">RAG on Azure: from documents to an answer</text>
+  <text x="40" y="58" class="t-sub">Indexing runs once ahead of time; search and answer run for every question</text>
+
+  <!-- ===== A. Indexing ===== -->
+  <rect x="24" y="76" width="992" height="168" rx="10" class="panel"/>
+  <text x="40" y="100" class="t-panel">A. Indexing (once, ahead of time)</text>
+
+  <!-- Documents -->
+  <rect x="50" y="120" width="200" height="100" rx="8" class="b-doc"/>
+  <text x="150" y="160" class="t-box">Documents</text>
+  <text x="150" y="180" class="t-boxsub">PDFs, FAQs, help pages</text>
+
+  <!-- 1 Split -->
+  <rect x="300" y="120" width="200" height="100" rx="8" class="b-app"/>
+  <circle cx="320" cy="140" r="11" class="num"/><text x="320" y="144" class="t-num">1</text>
+  <text x="400" y="160" class="t-box">Split into chunks</text>
+  <text x="400" y="180" class="t-boxsub">a few paragraphs each</text>
+
+  <!-- 2 Embed -->
+  <rect x="550" y="120" width="200" height="100" rx="8" class="b-ai"/>
+  <circle cx="570" cy="140" r="11" class="num"/><text x="570" y="144" class="t-num">2</text>
+  <text x="650" y="160" class="t-box">Embedding model</text>
+  <text x="650" y="180" class="t-boxsub">Foundry, e.g. text-embedding-3-small</text>
+  <text x="650" y="198" class="t-boxsub">chunk → vector</text>
+
+  <!-- 3 Store -->
+  <rect x="800" y="120" width="200" height="100" rx="8" class="b-srch"/>
+  <circle cx="820" cy="140" r="11" class="num"/><text x="820" y="144" class="t-num">3</text>
+  <text x="900" y="160" class="t-box">Azure AI Search</text>
+  <text x="900" y="180" class="t-boxsub">index: chunk text + vector</text>
+
+  <line x1="250" y1="170" x2="298" y2="170" class="req"/>
+  <line x1="500" y1="170" x2="548" y2="170" class="req"/>
+  <line x1="750" y1="170" x2="798" y2="170" class="req"/>
+  <!-- ===== B. Each question ===== -->
+  <rect x="24" y="262" width="992" height="318" rx="10" class="panel"/>
+  <text x="40" y="286" class="t-panel">B. Every question (the Function loops with the chat model)</text>
+
+  <!-- App -->
+  <rect x="50" y="310" width="200" height="100" rx="8" class="b-app"/>
+  <text x="150" y="352" class="t-box">App</text>
+  <text x="150" y="372" class="t-boxsub">user asks a question</text>
+
+  <!-- Function -->
+  <rect x="300" y="310" width="200" height="100" rx="8" class="b-app"/>
+  <text x="400" y="348" class="t-box">Your Function</text>
+  <text x="400" y="368" class="t-boxsub">runs the loop and</text>
+  <text x="400" y="386" class="t-boxsub">the search_docs tool</text>
+
+  <!-- 6 Embed question -->
+  <rect x="550" y="310" width="200" height="100" rx="8" class="b-ai"/>
+  <circle cx="570" cy="330" r="11" class="num"/><text x="570" y="334" class="t-num">6</text>
+  <text x="650" y="352" class="t-box">Embed the search text</text>
+  <text x="650" y="372" class="t-boxsub">model's search text → one vector</text>
+
+  <!-- 7 Vector search -->
+  <rect x="800" y="310" width="200" height="100" rx="8" class="b-srch"/>
+  <circle cx="820" cy="330" r="11" class="num"/><text x="820" y="334" class="t-num">7</text>
+  <text x="900" y="352" class="t-box">Semantic search</text>
+  <text x="900" y="372" class="t-boxsub">closest vectors</text>
+  <text x="900" y="390" class="t-boxsub">= most similar chunks</text>
+
+  <!-- Chat model -->
+  <rect x="300" y="482" width="200" height="80" rx="8" class="b-ai"/>
+  <text x="400" y="514" class="t-box">Chat model</text>
+  <text x="400" y="534" class="t-boxsub">Foundry, e.g. gpt-4o-mini</text>
+
+  <!-- App <-> Function -->
+  <line x1="250" y1="345" x2="298" y2="345" class="req"/>
+  <text x="275" y="337" class="t-lblc">question</text>
+  <line x1="300" y1="385" x2="252" y2="385" class="req"/>
+  <text x="275" y="402" class="t-lblc">answer</text>
+
+  <!-- Function <-> Chat model loop -->
+  <line x1="340" y1="410" x2="340" y2="480" class="req"/>
+  <circle cx="200" cy="442" r="8" class="num"/><text x="200" y="446" class="t-num">4</text>
+  <text x="332" y="446" class="t-lbl" text-anchor="end">question + tool list</text>
+  <circle cx="200" cy="462" r="8" class="num"/><text x="200" y="466" class="t-num">8</text>
+  <text x="332" y="466" class="t-lbl" text-anchor="end">+ the top chunks</text>
+  <line x1="390" y1="482" x2="390" y2="412" class="req"/>
+  <circle cx="408" cy="452" r="8" class="num"/><text x="408" y="456" class="t-num">5</text>
+  <text x="422" y="456" class="t-lbl">"call search_docs(text)"</text>
+  <circle cx="408" cy="472" r="8" class="num"/><text x="408" y="476" class="t-num">9</text>
+  <text x="422" y="476" class="t-lbl">final answer</text>
+
+  <!-- Repeat loop -->
+  <path d="M500,530 C585,530 585,398 503,398" class="same" marker-end="url(#arrowBlue)"/>
+  <rect x="600" y="486" width="300" height="64" rx="8" fill="#F0F9FF" stroke="#0284C7" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="614" y="508" class="t-panel" style="fill:#0284C7">↻ Repeat 5–8 if needed</text>
+  <text x="614" y="526" class="t-lbl">chunks not enough → search again (new wording)</text>
+  <text x="614" y="542" class="t-lbl">or call another tool. Stop after max 5 rounds.</text>
+
+  <!-- Function -> 6 -> 7 -> back to Function -->
+  <line x1="500" y1="360" x2="548" y2="360" class="req"/>
+  <line x1="750" y1="360" x2="798" y2="360" class="req"/>
+  <path d="M900,410 L900,432 L470,432 L470,412" class="req"/>
+  <text x="690" y="448" class="t-lblc">top 3–5 chunks</text>
+
+  <!-- same model / same index links -->
+  <line x1="650" y1="220" x2="650" y2="310" class="same"/>
+  <text x="658" y="256" class="t-dash">same model</text>
+  <line x1="900" y1="220" x2="900" y2="310" class="same"/>
+  <text x="908" y="256" class="t-dash">same index</text>
+
+  <!-- ===== Notes ===== -->
+  <rect x="24" y="598" width="992" height="186" rx="10" class="panel"/>
+  <text x="40" y="622" class="t-panel">Key points</text>
+  <text x="40" y="646" class="t-note">• The loop: Function asks the model (4) → model asks for search_docs (5) → search (6–7) → chunks back (8) → repeat 5–8 if needed (max 5 rounds) → final answer (9).</text>
+  <text x="40" y="668" class="t-note">• What gets embedded is the search text the model picks (e.g. "car"), not always the exact question: one vector, same model as the chunks.</text>
+  <text x="40" y="690" class="t-note">• The chat model never searches. Your code runs steps 6–7; the model only decides when to search and reads the chunks.</text>
+  <text x="40" y="712" class="t-note">• AI Search can call the embedding model itself (integrated vectorization), for step 2 and step 6.</text>
+  <text x="40" y="734" class="t-note">• With Agent Service instead of your own loop: its built-in Azure AI Search tool runs steps 6–7 for you.</text>
+  <text x="40" y="756" class="t-note">• RAG is for documents (search by meaning). Exact data such as transfers and totals comes from tools, not RAG.</text>
+</svg>

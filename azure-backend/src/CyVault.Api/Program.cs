@@ -1,10 +1,18 @@
+using Azure.AI.OpenAI;
 using Azure.Core;
 using Azure.Data.Tables;
 using Azure.Identity;
 using Azure.Monitor.OpenTelemetry.Exporter;
+using Azure.Search.Documents;
+using Azure.Search.Documents.Indexes;
 using Azure.Storage.Blobs;
-using CyVault.Api.Balance;
-using CyVault.Api.Card;
+using CyVault.Api.Assistant;
+using CyVault.Api.Balance.Data;
+using CyVault.Api.Balance.Domain;
+using CyVault.Api.Balance.Domain.UseCases;
+using CyVault.Api.Card.Data;
+using CyVault.Api.Card.Domain;
+using CyVault.Api.Card.Domain.UseCases;
 using CyVault.Api.Device;
 using CyVault.Api.Push;
 using CyVault.Api.Session;
@@ -44,9 +52,41 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddSingleton(_ => CreateAvatarContainer(builder.Configuration.GetSection("AvatarStorage")));
 builder.Services.AddSingleton(_ => CreateBalanceTable(builder.Configuration.GetSection("BalanceStorage")));
-builder.Services.AddSingleton<BalanceWriter>();
+var foundry = CreateFoundryClient(builder.Configuration.GetSection("Assistant"));
+builder.Services.AddSingleton(sp => new TextEmbeddings(
+    Deployment(builder.Configuration.GetSection("Assistant"), "EmbeddingDeployment") is { } embeddingModel
+        ? foundry?.GetEmbeddingClient(embeddingModel)
+        : null,
+    sp.GetRequiredService<ILogger<TextEmbeddings>>()));
+builder.Services.AddSingleton(sp => new AssistantTools(
+    sp.GetRequiredService<AiSearchBalanceIndex>(), sp.GetRequiredService<TableClient>()));
+builder.Services.AddSingleton(sp => new AssistantChat(
+    Deployment(builder.Configuration.GetSection("Assistant"), "Deployment") is { } chatModel
+        ? foundry?.GetChatClient(chatModel)
+        : null,
+    sp.GetRequiredService<AssistantTools>(),
+    sp.GetRequiredService<ILogger<AssistantChat>>()));
+builder.Services.AddSingleton(sp => CreateBalanceIndex(
+    builder.Configuration.GetSection("Search"),
+    sp.GetRequiredService<TextEmbeddings>(),
+    sp.GetRequiredService<ILogger<AiSearchBalanceIndex>>()));
+// Balances, layer by layer: the use cases see only the interfaces; the data layer implements them.
+builder.Services.AddSingleton<IBalanceSearchIndex>(sp => sp.GetRequiredService<AiSearchBalanceIndex>());
+builder.Services.AddSingleton<IBalanceRepository, TableBalanceRepository>();
+builder.Services.AddSingleton<IBalanceCards, TableBalanceCards>();
+builder.Services.AddSingleton<ListBalances>();
+builder.Services.AddSingleton<GetBalanceTotals>();
+builder.Services.AddSingleton<GetBalance>();
+builder.Services.AddSingleton<SaveBalance>();
+builder.Services.AddSingleton<DeleteBalance>();
 builder.Services.AddSingleton(_ => CreateCardTables(builder.Configuration.GetSection("CardStorage")));
-builder.Services.AddSingleton(_ => CreateCardEncryption(builder.Configuration.GetSection("CardEncryption")));
+builder.Services.AddSingleton<ICardEncryption>(_ => CreateCardEncryption(builder.Configuration.GetSection("CardEncryption")));
+// Cards, layer by layer, as for balances.
+builder.Services.AddSingleton<ICardRepository, TableCardRepository>();
+builder.Services.AddSingleton<IPhoneLinks, TablePhoneLinks>();
+builder.Services.AddSingleton<ListCards>();
+builder.Services.AddSingleton<SaveCard>();
+builder.Services.AddSingleton<DeleteCard>();
 builder.Services.AddSingleton(_ => CreateTransferTable(builder.Configuration.GetSection("TransferStorage")));
 builder.Services.AddSingleton(_ => CreateDeviceTable(builder.Configuration.GetSection("DeviceStorage")));
 builder.Services.AddSingleton(_ => CreateChallengeTable(builder.Configuration.GetSection("ChallengeStorage")));
@@ -70,6 +110,36 @@ builder.Services.AddSingleton(sp => new SignInSessions(
     CreateGraphCredential(builder.Configuration.GetSection("AzureAd"), builder.Configuration.GetSection("Graph"))));
 
 builder.Build().Run();
+
+// The Foundry resource with the assistant's models, reached with the Managed Identity in Azure
+// (or `az login` locally); key login is off. Without an endpoint (local runs against Azurite) the
+// assistant has no model and balances aren't embedded. The SDK retries busy (429) and failed (5xx)
+// calls itself; the timeout stops one slow call from holding the request.
+static AzureOpenAIClient? CreateFoundryClient(IConfigurationSection config)
+{
+    var endpoint = config["Endpoint"];
+    if (string.IsNullOrEmpty(endpoint)) return null;
+
+    return new AzureOpenAIClient(
+        new Uri(endpoint), new DefaultAzureCredential(), new AzureOpenAIClientOptions { NetworkTimeout = TimeSpan.FromSeconds(30) });
+}
+
+static string? Deployment(IConfigurationSection config, string key) =>
+    string.IsNullOrEmpty(config[key]) ? null : config[key];
+
+// The AI Search service, reached with the Managed Identity in Azure (or `az login` locally); key
+// login is off. Without an endpoint (local runs against Azurite) nothing is indexed.
+static AiSearchBalanceIndex CreateBalanceIndex(
+    IConfigurationSection config, TextEmbeddings embeddings, ILogger<AiSearchBalanceIndex> logger)
+{
+    var endpoint = config["Endpoint"];
+    var indexName = config["IndexName"] ?? "balances";
+    var indexes = string.IsNullOrEmpty(endpoint)
+        ? null
+        : new SearchIndexClient(
+            new Uri(endpoint), new DefaultAzureCredential(), new SearchClientOptions { Serializer = AiSearchBalanceIndex.Serializer });
+    return new AiSearchBalanceIndex(indexes, indexName, embeddings, logger);
+}
 
 // Google only trusts the Function App's Managed Identity, so without a project (local runs) no
 // push is sent.
@@ -231,10 +301,10 @@ static DeviceTable CreateDeviceTable(IConfigurationSection config)
 
 // The Managed Identity in Azure; locally, the developer's `az login`, which Bicep gives the same
 // role on the vault. There's no local Key Vault emulator, so local runs use the real vault.
-static CardEncryption CreateCardEncryption(IConfigurationSection config)
+static KeyVaultCardEncryption CreateCardEncryption(IConfigurationSection config)
 {
     var keyId = config["KeyId"] ?? throw new InvalidOperationException("Set CardEncryption:KeyId to card-key's URI.");
-    return new CardEncryption(new Uri(keyId), new DefaultAzureCredential());
+    return new KeyVaultCardEncryption(new Uri(keyId), new DefaultAzureCredential());
 }
 
 static BlobContainerClient CreateAvatarContainer(IConfigurationSection config)
