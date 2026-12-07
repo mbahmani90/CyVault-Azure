@@ -31,7 +31,8 @@ public sealed class DeviceEntity : ITableEntity
     /// When the user removed the device. The row is kept, so a signature it made can still be
     /// checked later, but a revoked device can't sign anything new.
     /// </summary>
-    public DateTimeOffset? RevokedAt { get; set; }}
+    public DateTimeOffset? RevokedAt { get; set; }
+}
 
 public static class DeviceKeyAlgorithm
 {
