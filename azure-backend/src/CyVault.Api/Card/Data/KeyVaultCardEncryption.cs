@@ -2,11 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using Azure.Core;
 using Azure.Security.KeyVault.Keys.Cryptography;
+using CyVault.Api.Card.Domain;
 
-namespace CyVault.Api.Card;
-
-/// <summary>A card number encrypted with its own data key, and that data key wrapped by card-key.</summary>
-public sealed record EncryptedCardNumber(string Ciphertext, string WrappedKey, string KeyId);
+namespace CyVault.Api.Card.Data;
 
 /// <summary>
 /// Envelope encryption of card numbers: each card number is
@@ -14,7 +12,7 @@ public sealed record EncryptedCardNumber(string Ciphertext, string WrappedKey, s
 /// in Key Vault. Wrapping uses the public key; unwrapping needs the private key, which never leaves
 /// the vault.
 /// </summary>
-public sealed class CardEncryption(Uri keyId, TokenCredential credential)
+public sealed class KeyVaultCardEncryption(Uri keyId, TokenCredential credential) : ICardEncryption
 {
     private const int DataKeySize = 32; // AES-256
     private const int NonceSize = 12; // AES-GCM standard

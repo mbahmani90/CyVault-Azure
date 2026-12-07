@@ -66,6 +66,23 @@ func start
 On Windows PowerShell, use `azurite.cmd` if script execution is disabled. The API listens on
 `http://localhost:7158/api/me/avatar` and answers `401` without a valid access token.
 
+## Tests
+
+`tests/CyVault.Api.Tests` tests the balance feature layer by layer: the domain and API layers on
+fakes, the data layer (`TableBalanceRepository`) on Azurite. With Azurite running, from
+`azure-backend`:
+
+```bash
+dotnet test tests/CyVault.Api.Tests
+```
+
+Only the unit tests (no Azurite needed): `dotnet test tests/CyVault.Api.Tests --filter "Category!=Azurite"`.
+Fix formatting: `dotnet format src/CyVault.Api/CyVault.Api.csproj` and the same for the test project.
+
+CI runs on every change under `azure-backend/`, in `.github/workflows/ci.yml` and
+`azure-pipelines-backend.yml`: a build with warnings as errors, then unit tests, integration tests
+(Azurite as a container) and a `dotnet format` check in parallel.
+
 ## Deploy to Azure
 
 From this folder (`azure-backend/`). To create the **debug** environment from nothing:

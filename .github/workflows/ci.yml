@@ -1,10 +1,11 @@
 # The same checks as azure-pipelines.yml, plus E2E tests on an emulator, on every PR, every push
 # to main and manual runs:
-#   Changes ─► Build ─┬─► Unit tests   ─┐
-#                     ├─► Android Lint ─┼─► CI result
-#                     ├─► Code style   ─┤
-#                     ├─► SonarQube    ─┘
-#                     └─► E2E tests ─────► E2E result
+#   Changes ─┬─► Build ─────────┬─► Unit tests, Android Lint, Code style, SonarQube ─┐
+#            │                  └─► E2E tests ─► E2E result                          ├─► CI result
+#            └─► Backend build ─┬─► Backend unit tests        ─┐                     │
+#                               ├─► Backend integration tests ─┼─► Backend result ───┘
+#                               └─► Backend code style        ─┘
+# Build and its jobs run for app changes, Backend build and its jobs for azure-backend changes.
 # E2E needs the repository secrets E2E_EMAIL and E2E_PASSWORD (a test account in the debug Entra
 # tenant; the tests delete every balance on it).
 # SonarQube needs the repository secret SONAR_TOKEN and the repository variables SONAR_ORGANIZATION
@@ -32,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      backend: ${{ steps.filter.outputs.backend }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
@@ -48,6 +50,9 @@ jobs:
               - '!iosApp/**'
               - '!azure-backend/**'
               - '!amplify-backend/**'
+            backend:
+              - 'azure-backend/**'
+              - '!**/*.md'
 
   build:
     name: Build
@@ -234,10 +239,100 @@ jobs:
             if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then exit 1; fi
           done
 
+  # The Function App and its tests, built once with warnings as errors: the backend's lint.
+  backend-build:
+    name: Backend build
+    needs: changes
+    # A manual run always builds, like Build.
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet build azure-backend/tests/CyVault.Api.Tests -warnaserror
+
+  # The domain and API layers on fakes, and the mappers: no Azure, no emulator.
+  backend-unit-tests:
+    name: Backend unit tests
+    needs: backend-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - run: >-
+          dotnet test azure-backend/tests/CyVault.Api.Tests --filter "Category!=Azurite"
+          --logger trx --results-directory "$RUNNER_TEMP/backend-unit-tests"
+      - name: Test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-unit-test-reports
+          path: ${{ runner.temp }}/backend-unit-tests/
+          retention-days: 7
+
+  # The data layer on Azurite (local Table Storage), run as a service container: no secrets.
+  backend-integration-tests:
+    name: Backend integration tests
+    needs: backend-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite
+        ports: ["10002:10002"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - run: >-
+          dotnet test azure-backend/tests/CyVault.Api.Tests --filter "Category=Azurite"
+          --logger trx --results-directory "$RUNNER_TEMP/backend-integration-tests"
+      - name: Test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-integration-test-reports
+          path: ${{ runner.temp }}/backend-integration-tests/
+          retention-days: 7
+
+  # dotnet format with the .editorconfig; run the same commands without --verify-no-changes to fix.
+  backend-code-style:
+    name: Backend code style
+    needs: backend-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - run: |
+          dotnet format azure-backend/src/CyVault.Api/CyVault.Api.csproj --verify-no-changes
+          dotnet format azure-backend/tests/CyVault.Api.Tests/CyVault.Api.Tests.csproj --verify-no-changes
+
+  # The backend line's result, so CI result has one line from the backend. Backend build is in its
+  # needs too: when it fails, the jobs after it are skipped, which alone would pass.
+  backend-result:
+    name: Backend result
+    needs: [backend-build, backend-unit-tests, backend-integration-tests, backend-code-style]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then exit 1; fi
+          done
+
   # One check for branch protection: passes when every job passed or was skipped (docs-only change).
   ci-result:
     name: CI result
-    needs: [changes, build, unit-tests, lint, code-style, sonarqube]
+    needs: [changes, build, unit-tests, lint, code-style, sonarqube, backend-result]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

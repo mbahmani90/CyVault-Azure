@@ -4,8 +4,10 @@ using System.Text.RegularExpressions;
 using Azure;
 using Azure.Data.Tables;
 using CyVault.Api.Auth;
-using CyVault.Api.Balance;
-using CyVault.Api.Card;
+using CyVault.Api.Balance.Api;
+using CyVault.Api.Balance.Domain;
+using CyVault.Api.Balance.Domain.UseCases;
+using CyVault.Api.Card.Domain;
 using CyVault.Api.Push;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -22,9 +24,10 @@ namespace CyVault.Api.Transfer;
 /// </summary>
 public sealed partial class TransferFunctions(
     TransferTable transfers,
-    TableClient balances,
-    BalanceWriter balanceWriter,
-    CardTables cardTables,
+    IBalanceRepository balances,
+    SaveBalance saveBalance,
+    ICardRepository cards,
+    IPhoneLinks phoneLinks,
     TransferSigning signing,
     PushNotifications push,
     ILogger<TransferFunctions> logger)
@@ -101,12 +104,12 @@ public sealed partial class TransferFunctions(
 
         var (sent, received) = Rows(transfer, senderPhone: senderCard.PhoneNumber);
         // Already finished: return what it wrote, without bringing back a row the user deleted.
-        if (transfer.Status == TransferStatus.Completed) return new OkObjectResult(BalanceFunctions.ToResponse(sent));
+        if (transfer.Status == TransferStatus.Completed) return new OkObjectResult(BalanceApiMapper.ToResponse(sent));
 
         // Fixed RowKeys, so finishing a Pending transfer again writes the same rows and leaves each
         // user's total as it is.
-        await balanceWriter.SaveAsync(sent, cancellationToken);
-        await balanceWriter.SaveAsync(received, cancellationToken);
+        await saveBalance.WriteAsync(sent, replacesId: null, cancellationToken);
+        await saveBalance.WriteAsync(received, replacesId: null, cancellationToken);
         transfer.Status = TransferStatus.Completed;
         await transfers.Client.UpdateEntityAsync(transfer, ETag.All, TableUpdateMode.Merge, cancellationToken);
 
@@ -117,8 +120,9 @@ public sealed partial class TransferFunctions(
         await push.TransferReceivedAsync(
             transfer.ReceiverOid, transfer.RowKey, transfer.Amount, transfer.Currency, senderCard.PhoneNumber,
             cancellationToken);
-        var saved = await balances.GetEntityAsync<BalanceEntity>(sent.PartitionKey, sent.RowKey, cancellationToken: cancellationToken);
-        return new OkObjectResult(BalanceFunctions.ToResponse(saved.Value));
+        var saved = await balances.GetAsync(sent.Oid, sent.Id, cancellationToken)
+            ?? throw new InvalidOperationException($"Balance {sent.Id} wasn't found right after it was saved.");
+        return new OkObjectResult(BalanceApiMapper.ToResponse(saved));
     }
 
     private static async Task<(TransferRequest? Body, IActionResult? Error)> ReadAsync(
@@ -137,7 +141,7 @@ public sealed partial class TransferFunctions(
         }
     }
 
-    private sealed record Resolved(TransferDetails Details, CardEntity SenderCard, PhoneEntity Link);
+    private sealed record Resolved(TransferDetails Details, CardRecord SenderCard, PhoneLink Link);
 
     /// <summary>
     /// The transfer's details once checked: the card is the caller's, and a card other than it is
@@ -146,24 +150,22 @@ public sealed partial class TransferFunctions(
     private async Task<(Resolved? Resolved, IActionResult? Error)> ResolveAsync(
         string senderOid, TransferRequest body, CancellationToken cancellationToken)
     {
-        var phoneNumber = CardFunctions.NormalizePhoneNumber(body.PhoneNumber);
+        var phoneNumber = CardRules.NormalizePhoneNumber(body.PhoneNumber);
         if (phoneNumber is null) return (null, new BadRequestObjectResult("phoneNumber isn't a valid phone number."));
 
         // The money leaves one of the caller's own cards: their partition is the only one looked in.
-        var senderCard = await cardTables.Cards.GetEntityIfExistsAsync<CardEntity>(
-            senderOid, body.CardId!, cancellationToken: cancellationToken);
-        if (!senderCard.HasValue) return (null, new BadRequestObjectResult("cardId must be one of your cards."));
+        var senderCard = await cards.GetAsync(senderOid, body.CardId!, cancellationToken);
+        if (senderCard is null) return (null, new BadRequestObjectResult("cardId must be one of your cards."));
 
         // The receiver is whoever linked this phone number to a card.
-        var link = await cardTables.Phones.GetEntityIfExistsAsync<PhoneEntity>(
-            phoneNumber, "", cancellationToken: cancellationToken);
-        if (!link.HasValue) return (null, new NotFoundObjectResult("No card is linked to this phone number."));
-        if (link.Value!.Oid == senderOid && link.Value.CardId == body.CardId)
+        var link = await phoneLinks.GetAsync(phoneNumber, cancellationToken);
+        if (link is null) return (null, new NotFoundObjectResult("No card is linked to this phone number."));
+        if (link.Oid == senderOid && link.CardId == body.CardId)
             return (null, new BadRequestObjectResult("The money can't go to the card it comes from."));
 
         var details = new TransferDetails(
             body.TransferId!, body.CardId!, phoneNumber, body.Amount!.Value, body.Currency!.ToUpperInvariant());
-        return (new Resolved(details, senderCard.Value!, link.Value), null);
+        return (new Resolved(details, senderCard, link), null);
     }
 
     // Adds the Pending row, or returns the one a retry already added; null when that one is a
@@ -189,20 +191,20 @@ public sealed partial class TransferFunctions(
     }
 
     // The sender's Transfer row and the receiver's Receive row, dated when the transfer was made.
-    private static (BalanceEntity Sent, BalanceEntity Received) Rows(TransferEntity transfer, string senderPhone)
+    private static (BalanceRecord Sent, BalanceRecord Received) Rows(TransferEntity transfer, string senderPhone)
     {
-        BalanceEntity Row(string oid, string uniqueId, string type, string cardId, string counterparty) => new()
-        {
-            PartitionKey = oid,
-            RowKey = BalanceKey.For(transfer.CreatedAt, uniqueId),
-            Amount = transfer.Amount,
-            Currency = transfer.Currency,
-            Date = transfer.CreatedAt,
-            CardId = cardId,
-            Type = type,
-            Counterparty = counterparty,
-            TransferId = transfer.RowKey,
-        };
+        BalanceRecord Row(string oid, string uniqueId, string type, string cardId, string counterparty) => new(
+            Oid: oid,
+            Id: BalanceKey.For(transfer.CreatedAt, uniqueId),
+            Name: "",
+            Description: "",
+            Amount: decimal.Parse(transfer.Amount, CultureInfo.InvariantCulture),
+            Currency: transfer.Currency,
+            Date: transfer.CreatedAt,
+            CardId: cardId,
+            Type: type,
+            Counterparty: counterparty,
+            TransferId: transfer.RowKey);
 
         return (
             Row(transfer.PartitionKey, $"{transfer.RowKey}-sent", BalanceTypes.Transfer, transfer.CardId, transfer.PhoneNumber),

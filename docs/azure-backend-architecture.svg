@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 830" width="1160" height="830" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>CyVault — Azure backend architecture</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0284C7"/>
+    </marker>
+    <style>
+      .t-title { font-size: 22px; font-weight: 700; fill: #0F172A; }
+      .t-sub { font-size: 12.5px; fill: #64748B; }
+      .t-group { font-size: 15px; font-weight: 700; fill: #0F172A; }
+      .t-groupsub { font-size: 11.5px; fill: #475569; }
+      .t-box { font-size: 13.5px; font-weight: 700; fill: #0F172A; text-anchor: middle; }
+      .t-boxsub { font-size: 11px; fill: #475569; text-anchor: middle; }
+      .t-mono { font-size: 10.5px; fill: #334155; text-anchor: middle; font-family: Consolas, 'SFMono-Regular', Menlo, monospace; }
+      .t-chip { font-size: 11px; fill: #0F172A; text-anchor: middle; font-family: Consolas, 'SFMono-Regular', Menlo, monospace; }
+      .t-lbl { font-size: 10.5px; fill: #334155; }
+      .t-lblc { font-size: 10.5px; fill: #334155; text-anchor: middle; }
+      .t-blue { font-size: 10.5px; fill: #0284C7; }
+      .t-note { font-size: 12px; fill: #1E293B; }
+      .panel { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 1.2; }
+      .b-app { fill: #E0EDFF; stroke: #2563EB; stroke-width: 1.4; }
+      .b-id { fill: #EDE9FE; stroke: #7C3AED; stroke-width: 1.4; }
+      .b-fn { fill: #F0F9FF; stroke: #0284C7; stroke-width: 1.6; }
+      .b-mod { fill: #FFFFFF; stroke: #7DD3FC; stroke-width: 1.2; }
+      .b-store { fill: #FFF1DC; stroke: #D97706; stroke-width: 1.4; }
+      .b-chip { fill: #FFFFFF; stroke: #F59E0B; stroke-width: 1; }
+      .b-kv { fill: #FEE2E2; stroke: #DC2626; stroke-width: 1.4; }
+      .b-ext { fill: #F1F5F9; stroke: #64748B; stroke-width: 1.4; }
+      .b-ai { fill: #CCFBF1; stroke: #0D9488; stroke-width: 1.4; }
+      .b-srch { fill: #FEF9C3; stroke: #CA8A04; stroke-width: 1.4; }
+      .b-mon { fill: #DCFCE7; stroke: #16A34A; stroke-width: 1.4; }
+      .req { stroke: #475569; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+      .push { stroke: #0284C7; stroke-width: 1.6; fill: none; stroke-dasharray: 6 4; marker-end: url(#arrowBlue); }
+    </style>
+  </defs>
+
+  <rect width="1160" height="830" fill="#F8FAFC"/>
+
+  <!-- Title -->
+  <text x="30" y="36" class="t-title">CyVault — Azure backend architecture</text>
+  <text x="30" y="58" class="t-sub">Building blocks and who talks to whom · deployed with azd + Bicep (azure-backend/infra) · every Azure call uses the Function's Managed Identity, no keys</text>
+
+  <!-- ===== Left column: client + identity ===== -->
+  <rect x="30" y="100" width="220" height="120" rx="10" class="b-app"/>
+  <text x="140" y="138" class="t-box">CyVault app</text>
+  <text x="140" y="158" class="t-boxsub">Android · iOS (KMP)</text>
+  <text x="140" y="176" class="t-boxsub">MSAL native auth</text>
+  <text x="140" y="194" class="t-boxsub">Room cache · device key</text>
+
+  <rect x="30" y="300" width="220" height="140" rx="10" class="b-id"/>
+  <text x="140" y="334" class="t-box">Entra External ID</text>
+  <text x="140" y="352" class="t-boxsub">CIAM tenant (tenant.bicep)</text>
+  <text x="140" y="372" class="t-boxsub">sign-up · sign-in · password reset</text>
+  <text x="140" y="390" class="t-boxsub">Google sign-in federated</text>
+  <text x="140" y="408" class="t-boxsub">issues the access token</text>
+  <text x="140" y="426" class="t-boxsub">(user id = oid)</text>
+
+  <line x1="140" y1="220" x2="140" y2="298" class="req"/>
+  <text x="148" y="264" class="t-lbl">sign in</text>
+
+  <!-- ===== Function App ===== -->
+  <rect x="290" y="90" width="400" height="490" rx="12" class="b-fn"/>
+  <text x="306" y="114" class="t-group">Function App  func-cyvault</text>
+  <text x="306" y="132" class="t-groupsub">Flex Consumption (FC1) · .NET isolated · Linux</text>
+  <text x="306" y="148" class="t-groupsub">System-assigned Managed Identity · REST API /api/me/*</text>
+
+  <rect x="310" y="162" width="360" height="44" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+  <text x="490" y="181" class="t-box">Auth · CallerAuthentication</text>
+  <text x="490" y="197" class="t-boxsub">Microsoft.Identity.Web validates the token and reads oid</text>
+
+  <!-- modules -->
+  <rect x="310" y="222" width="175" height="78" rx="8" class="b-mod"/>
+  <text x="397" y="244" class="t-box">Balance</text>
+  <text x="397" y="262" class="t-mono">me/balances</text>
+  <text x="397" y="277" class="t-mono">me/balance-totals</text>
+  <text x="397" y="292" class="t-boxsub">Api · Domain · Data layers</text>
+
+  <rect x="495" y="222" width="175" height="78" rx="8" class="b-mod"/>
+  <text x="582" y="244" class="t-box">Card</text>
+  <text x="582" y="262" class="t-mono">me/cards</text>
+  <text x="582" y="280" class="t-boxsub">Api · Domain · Data layers</text>
+  <text x="582" y="294" class="t-boxsub">(envelope encryption)</text>
+
+  <rect x="310" y="310" width="175" height="78" rx="8" class="b-mod"/>
+  <text x="397" y="332" class="t-box">Transfer</text>
+  <text x="397" y="350" class="t-mono">me/transfers</text>
+  <text x="397" y="365" class="t-mono">me/transfers/challenge</text>
+  <text x="397" y="380" class="t-boxsub">TransferSigning</text>
+
+  <rect x="495" y="310" width="175" height="78" rx="8" class="b-mod"/>
+  <text x="582" y="332" class="t-box">Device</text>
+  <text x="582" y="350" class="t-mono">me/devices</text>
+  <text x="582" y="368" class="t-boxsub">device public keys</text>
+  <text x="582" y="382" class="t-boxsub">(SCA enrollment)</text>
+
+  <rect x="310" y="398" width="175" height="78" rx="8" class="b-mod"/>
+  <text x="397" y="420" class="t-box">Profile</text>
+  <text x="397" y="438" class="t-mono">me/avatar</text>
+  <text x="397" y="456" class="t-boxsub">AvatarImage</text>
+
+  <rect x="495" y="398" width="175" height="78" rx="8" class="b-mod"/>
+  <text x="582" y="420" class="t-box">Push</text>
+  <text x="582" y="438" class="t-mono">me/push-tokens</text>
+  <text x="582" y="456" class="t-boxsub">PushNotifications</text>
+  <text x="582" y="470" class="t-boxsub">GoogleAccessToken</text>
+
+  <rect x="310" y="486" width="175" height="78" rx="8" class="b-mod"/>
+  <text x="397" y="508" class="t-box">Session</text>
+  <text x="397" y="526" class="t-mono">me/signout</text>
+  <text x="397" y="544" class="t-boxsub">SignInSessions</text>
+
+  <rect x="495" y="486" width="175" height="78" rx="8" class="b-mod" style="stroke:#0D9488"/>
+  <text x="582" y="508" class="t-box">Assistant</text>
+  <text x="582" y="526" class="t-mono">me/assistant</text>
+  <text x="582" y="544" class="t-boxsub">AssistantChat (agent loop)</text>
+  <text x="582" y="558" class="t-boxsub">AssistantTools · TextEmbeddings</text>
+
+  <!-- App -> Function, Entra -> Function -->
+  <line x1="250" y1="150" x2="288" y2="150" class="req"/>
+  <text x="252" y="142" class="t-lbl">HTTPS</text>
+  <text x="252" y="168" class="t-lbl">+ token</text>
+  <line x1="250" y1="370" x2="288" y2="370" class="req"/>
+  <text x="252" y="362" class="t-lbl">signing</text>
+  <text x="256" y="388" class="t-lbl">keys</text>
+
+  <!-- ===== Right column: data ===== -->
+  <rect x="770" y="90" width="360" height="210" rx="12" class="b-store"/>
+  <text x="786" y="114" class="t-group">Storage account  stcyvav (data)</text>
+  <text x="786" y="132" class="t-groupsub">Tables: one partition per user (PartitionKey = oid)</text>
+
+  <rect x="786" y="146" width="104" height="30" rx="6" class="b-chip"/><text x="838" y="165" class="t-chip">balances</text>
+  <rect x="898" y="146" width="104" height="30" rx="6" class="b-chip"/><text x="950" y="165" class="t-chip">cards</text>
+  <rect x="1010" y="146" width="104" height="30" rx="6" class="b-chip"/><text x="1062" y="165" class="t-chip">phones</text>
+  <rect x="786" y="184" width="104" height="30" rx="6" class="b-chip"/><text x="838" y="203" class="t-chip">transfers</text>
+  <rect x="898" y="184" width="104" height="30" rx="6" class="b-chip"/><text x="950" y="203" class="t-chip">devices</text>
+  <rect x="1010" y="184" width="104" height="30" rx="6" class="b-chip"/><text x="1062" y="203" class="t-chip">challenges</text>
+  <rect x="786" y="222" width="104" height="30" rx="6" class="b-chip"/><text x="838" y="241" class="t-chip">pushTokens</text>
+
+  <rect x="898" y="222" width="216" height="30" rx="6" class="b-chip"/><text x="1006" y="241" class="t-chip">blob: avatars/{oid}/…</text>
+  <text x="786" y="274" class="t-groupsub">phones is keyed by phone number: it maps</text>
+  <text x="786" y="290" class="t-groupsub">a number to its card for transfers</text>
+
+  <rect x="770" y="312" width="360" height="72" rx="12" class="b-srch"/>
+  <text x="950" y="336" class="t-box">AI Search  srch-cyvault (Free)</text>
+  <text x="950" y="354" class="t-boxsub">index balances: name + description, vector, oid</text>
+  <text x="950" y="370" class="t-boxsub">semantic search · key login off</text>
+
+  <rect x="770" y="396" width="360" height="64" rx="12" class="b-kv"/>
+  <text x="950" y="419" class="t-box">Key Vault  kv-cyvault</text>
+  <text x="950" y="436" class="t-boxsub">card-key (RSA) wraps each card's AES key</text>
+  <text x="950" y="451" class="t-boxsub">the private key never leaves the vault</text>
+
+  <rect x="770" y="472" width="360" height="68" rx="12" class="b-ai"/>
+  <text x="950" y="495" class="t-box">Foundry  ai-cyvault</text>
+  <text x="950" y="513" class="t-boxsub">gpt-5.4-mini (chat) · text-embedding-3-small (vectors)</text>
+  <text x="950" y="529" class="t-boxsub">key login off: Entra ID callers only</text>
+
+  <rect x="770" y="552" width="360" height="50" rx="12" class="b-ext"/>
+  <text x="950" y="572" class="t-box">Storage account  stcyvrt (runtime)</text>
+  <text x="950" y="590" class="t-boxsub">deployment package · Functions host state</text>
+
+  <!-- Function -> right column -->
+  <line x1="690" y1="240" x2="768" y2="240" class="req"/>
+  <text x="729" y="222" class="t-lblc">Table/Blob</text>
+  <text x="729" y="234" class="t-lblc">Contributor</text>
+  <line x1="690" y1="348" x2="768" y2="348" class="req" style="stroke:#CA8A04"/>
+  <text x="729" y="330" class="t-lblc">Index Data</text>
+  <text x="729" y="342" class="t-lblc">Contributor</text>
+  <line x1="690" y1="428" x2="768" y2="428" class="req"/>
+  <text x="729" y="410" class="t-lblc">Crypto User</text>
+  <text x="729" y="422" class="t-lblc">wrap/unwrap</text>
+  <line x1="690" y1="506" x2="768" y2="506" class="req" style="stroke:#0D9488"/>
+  <text x="729" y="488" class="t-lblc">OpenAI User</text>
+  <text x="729" y="500" class="t-lblc">call models</text>
+  <line x1="690" y1="574" x2="768" y2="574" class="req"/>
+  <text x="729" y="568" class="t-lblc">runtime</text>
+
+  <!-- ===== Bottom row: outside services ===== -->
+  <rect x="290" y="650" width="250" height="96" rx="12" class="b-ext"/>
+  <text x="415" y="676" class="t-box">Google Cloud · FCM</text>
+  <text x="415" y="694" class="t-boxsub">workload identity federation</text>
+  <text x="415" y="710" class="t-boxsub">(STS + IAM, no Google key stored)</text>
+  <text x="415" y="728" class="t-boxsub">→ Firebase Cloud Messaging</text>
+
+  <rect x="560" y="650" width="190" height="96" rx="12" class="b-id"/>
+  <text x="655" y="676" class="t-box">Microsoft Graph</text>
+  <text x="655" y="694" class="t-boxsub">revokeSignInSessions</text>
+  <text x="655" y="712" class="t-boxsub">federated credential,</text>
+  <text x="655" y="728" class="t-boxsub">no client secret</text>
+
+  <rect x="770" y="650" width="360" height="96" rx="12" class="b-mon"/>
+  <text x="950" y="680" class="t-box">Application Insights</text>
+  <text x="950" y="698" class="t-boxsub">+ Log Analytics workspace</text>
+  <text x="950" y="716" class="t-boxsub">logs, requests, failures</text>
+
+  <line x1="415" y1="580" x2="415" y2="648" class="req"/>
+  <text x="423" y="620" class="t-lbl">send push</text>
+  <line x1="600" y1="580" x2="620" y2="648" class="req"/>
+  <text x="618" y="620" class="t-lbl">sign out</text>
+  <path d="M680,580 L680,626 L950,626 L950,648" class="req"/>
+  <text x="820" y="620" class="t-lbl">telemetry</text>
+
+  <!-- push to phone -->
+  <path d="M290,700 L14,700 L14,160 L28,160" class="push"/>
+  <text x="40" y="692" class="t-blue">push notification to the phone</text>
+
+  <!-- Legend -->
+  <text x="30" y="780" class="t-note">• Each request: the app sends its Entra token → Auth reads the user's oid → the module reads/writes only that user's partition.</text>
+  <text x="30" y="802" class="t-note">• The Function reaches Storage, Key Vault, Foundry, AI Search, Graph and Google with its own Managed Identity; access is granted by Azure role assignments in resources.bicep.</text>
+</svg>

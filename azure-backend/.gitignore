@@ -8,3 +8,8 @@ __queuestorage__/
 
 # Azurite data when started from azure-backend/src/CyVault.Api
 .azurite/
+
+# Test build output
+tests/**/bin/
+tests/**/obj/
+tests/**/TestResults/
