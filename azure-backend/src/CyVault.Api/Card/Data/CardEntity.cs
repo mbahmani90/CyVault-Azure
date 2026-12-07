@@ -1,7 +1,7 @@
 using Azure;
 using Azure.Data.Tables;
 
-namespace CyVault.Api.Card;
+namespace CyVault.Api.Card.Data;
 
 /// <summary>
 /// One row of the cards table. PartitionKey is the owner's oid and RowKey the card ID, so all of
@@ -64,15 +64,3 @@ public sealed class PhoneEntity : ITableEntity
 
 /// <summary>The two tables a card is written to, so DI can tell them apart.</summary>
 public sealed record CardTables(TableClient Cards, TableClient Phones);
-
-/// <summary>What the client sends to add a card or change its phone number.</summary>
-public sealed record CardRequest(string? CardNumber, string? PhoneNumber, string? BankName);
-
-/// <summary>What the API returns for a card.</summary>
-public sealed record CardResponse(
-    string Id,
-    string Last4,
-    string Brand,
-    string BankName,
-    string PhoneNumber,
-    DateTimeOffset CreatedAt);

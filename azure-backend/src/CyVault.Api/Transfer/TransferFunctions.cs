@@ -7,7 +7,7 @@ using CyVault.Api.Auth;
 using CyVault.Api.Balance.Api;
 using CyVault.Api.Balance.Domain;
 using CyVault.Api.Balance.Domain.UseCases;
-using CyVault.Api.Card;
+using CyVault.Api.Card.Domain;
 using CyVault.Api.Push;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -26,7 +26,8 @@ public sealed partial class TransferFunctions(
     TransferTable transfers,
     IBalanceRepository balances,
     SaveBalance saveBalance,
-    CardTables cardTables,
+    ICardRepository cards,
+    IPhoneLinks phoneLinks,
     TransferSigning signing,
     PushNotifications push,
     ILogger<TransferFunctions> logger)
@@ -140,7 +141,7 @@ public sealed partial class TransferFunctions(
         }
     }
 
-    private sealed record Resolved(TransferDetails Details, CardEntity SenderCard, PhoneEntity Link);
+    private sealed record Resolved(TransferDetails Details, CardRecord SenderCard, PhoneLink Link);
 
     /// <summary>
     /// The transfer's details once checked: the card is the caller's, and a card other than it is
@@ -149,24 +150,22 @@ public sealed partial class TransferFunctions(
     private async Task<(Resolved? Resolved, IActionResult? Error)> ResolveAsync(
         string senderOid, TransferRequest body, CancellationToken cancellationToken)
     {
-        var phoneNumber = CardFunctions.NormalizePhoneNumber(body.PhoneNumber);
+        var phoneNumber = CardRules.NormalizePhoneNumber(body.PhoneNumber);
         if (phoneNumber is null) return (null, new BadRequestObjectResult("phoneNumber isn't a valid phone number."));
 
         // The money leaves one of the caller's own cards: their partition is the only one looked in.
-        var senderCard = await cardTables.Cards.GetEntityIfExistsAsync<CardEntity>(
-            senderOid, body.CardId!, cancellationToken: cancellationToken);
-        if (!senderCard.HasValue) return (null, new BadRequestObjectResult("cardId must be one of your cards."));
+        var senderCard = await cards.GetAsync(senderOid, body.CardId!, cancellationToken);
+        if (senderCard is null) return (null, new BadRequestObjectResult("cardId must be one of your cards."));
 
         // The receiver is whoever linked this phone number to a card.
-        var link = await cardTables.Phones.GetEntityIfExistsAsync<PhoneEntity>(
-            phoneNumber, "", cancellationToken: cancellationToken);
-        if (!link.HasValue) return (null, new NotFoundObjectResult("No card is linked to this phone number."));
-        if (link.Value!.Oid == senderOid && link.Value.CardId == body.CardId)
+        var link = await phoneLinks.GetAsync(phoneNumber, cancellationToken);
+        if (link is null) return (null, new NotFoundObjectResult("No card is linked to this phone number."));
+        if (link.Oid == senderOid && link.CardId == body.CardId)
             return (null, new BadRequestObjectResult("The money can't go to the card it comes from."));
 
         var details = new TransferDetails(
             body.TransferId!, body.CardId!, phoneNumber, body.Amount!.Value, body.Currency!.ToUpperInvariant());
-        return (new Resolved(details, senderCard.Value!, link.Value), null);
+        return (new Resolved(details, senderCard, link), null);
     }
 
     // Adds the Pending row, or returns the one a retry already added; null when that one is a
