@@ -254,17 +254,9 @@ jobs:
   backend-unit-tests:
     name: Backend unit tests
     needs: backend-build
-    # Also runs when Backend build failed, and then fails at once: a skipped job would pass in
-    # Backend result, which only looks at the three jobs after the build.
-    if: ${{ !cancelled() && needs.backend-build.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Stop if Backend build failed
-        if: ${{ needs.backend-build.result != 'success' }}
-        run: |
-          echo "::error::Backend build failed, so this job can't run."
-          exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: 10.0.x }
@@ -283,9 +275,6 @@ jobs:
   backend-integration-tests:
     name: Backend integration tests
     needs: backend-build
-    # Also runs when Backend build failed, and then fails at once: a skipped job would pass in
-    # Backend result, which only looks at the three jobs after the build.
-    if: ${{ !cancelled() && needs.backend-build.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -293,11 +282,6 @@ jobs:
         image: mcr.microsoft.com/azure-storage/azurite
         ports: ["10002:10002"]
     steps:
-      - name: Stop if Backend build failed
-        if: ${{ needs.backend-build.result != 'success' }}
-        run: |
-          echo "::error::Backend build failed, so this job can't run."
-          exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: 10.0.x }
@@ -316,17 +300,9 @@ jobs:
   backend-code-style:
     name: Backend code style
     needs: backend-build
-    # Also runs when Backend build failed, and then fails at once: a skipped job would pass in
-    # Backend result, which only looks at the three jobs after the build.
-    if: ${{ !cancelled() && needs.backend-build.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Stop if Backend build failed
-        if: ${{ needs.backend-build.result != 'success' }}
-        run: |
-          echo "::error::Backend build failed, so this job can't run."
-          exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: 10.0.x }
@@ -334,11 +310,11 @@ jobs:
           dotnet format azure-backend/src/CyVault.Api/CyVault.Api.csproj --verify-no-changes
           dotnet format azure-backend/tests/CyVault.Api.Tests/CyVault.Api.Tests.csproj --verify-no-changes
 
-  # The backend line's result, so CI result has one line from the backend. A failed Backend build
-  # reaches it through the three jobs after it, which then fail too.
+  # The backend line's result, so CI result has one line from the backend. Backend build is in its
+  # needs too: when it fails, the jobs after it are skipped, which alone would pass.
   backend-result:
     name: Backend result
-    needs: [backend-unit-tests, backend-integration-tests, backend-code-style]
+    needs: [backend-build, backend-unit-tests, backend-integration-tests, backend-code-style]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
