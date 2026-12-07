@@ -1,30 +1,23 @@
-# Android CI, the same as .github/workflows/ci.yml (backend tests: azure-pipelines-backend.yml):
-#   Build ─┬─► Verify: Unit tests, Android Lint, Code style, SonarQube ─► CI result
-#          └─► E2E tests ─► E2E result
-# Make "CI result" the one required check on main. E2E signs in with the secret pipeline
-# variables E2E_EMAIL and E2E_PASSWORD (a test account; the tests delete every balance on it).
+# CI, the same flow as .github/workflows/ci.yml, on every PR to main, every push to main and
+# manual runs:
+#   Changes ─┬─► Build ─────────┬─► Verify: Unit tests, Android Lint, Code style, SonarQube ─┐
+#            │                  └─► E2E tests ─► E2E result                                  ├─► CI result
+#            └─► Backend build ─┬─► Backend verify: unit tests,     ─► Backend result ───────┘
+#                                    integration tests, code style
+# Build and its stages run for app changes, Backend build and its stages for azure-backend changes;
+# a manual run runs both. Make "CI result" the one required check on main.
+# E2E signs in with the secret pipeline variables E2E_EMAIL and E2E_PASSWORD (a test account in the
+# debug Entra tenant; the tests delete every balance on it).
+# SonarQube needs the SonarQube Cloud extension and a service connection named SonarCloud (see
+# README); 'false' leaves the job out.
 
 trigger:
   branches:
     include: [ main ]
-  paths:
-    exclude:
-      - iosApp/**
-      - azure-backend/**
-      - amplify-backend/**
-      - docs/**
-      - "*.md"
 
 pr:
   branches:
     include: [ main ]
-  paths:
-    exclude:
-      - iosApp/**
-      - azure-backend/**
-      - amplify-backend/**
-      - docs/**
-      - "*.md"
 
 pool:
   vmImage: ubuntu-latest
@@ -32,21 +25,71 @@ pool:
 variables:
   GRADLE_USER_HOME: $(Pipeline.Workspace)/.gradle
   GRADLE_OPTS: -Dorg.gradle.daemon=false
-  # Needs the SonarQube Cloud service connection below (see README); 'false' leaves the job out
   sonarEnabled: false
   sonarServiceConnection: SonarCloud
   sonarOrganization: mbahmani90
   sonarProjectKey: mbahmani90_CyVault-Azure
+  backendTestProject: azure-backend/tests/CyVault.Api.Tests
+
+resources:
+  containers:
+    - container: azurite
+      image: mcr.microsoft.com/azure-storage/azurite
+      ports: [ "10002:10002" ]
 
 stages:
+  # Path filtering, like the Changes job on GitHub: sets code and backend to true or false.
+  - stage: Changes
+    jobs:
+      - job: Changes
+        displayName: Changes
+        steps:
+          - checkout: self
+            fetchDepth: 0
+          - bash: |
+              set -euo pipefail
+              if [ "$BUILD_REASON" = "Manual" ]; then
+                # A manual run always builds both, even if the last change was docs only.
+                code=true; backend=true
+              else
+                if [ "$BUILD_REASON" = "PullRequest" ]; then
+                  base="origin/${TARGET_BRANCH#refs/heads/}"
+                  files=$(git diff --name-only "$base"...HEAD)
+                else
+                  files=$(git diff --name-only HEAD~1 HEAD)
+                fi
+                echo "Changed files:"; echo "$files"
+                code=false; backend=false
+                while IFS= read -r f; do
+                  [ -z "$f" ] && continue
+                  case "$f" in *.md) continue ;; esac
+                  case "$f" in
+                    azure-backend/*) backend=true ;;
+                    docs/*|iosApp/*|amplify-backend/*) ;;
+                    *) code=true ;;
+                  esac
+                done <<< "$files"
+              fi
+              echo "code=$code backend=$backend"
+              echo "##vso[task.setvariable variable=code;isOutput=true]$code"
+              echo "##vso[task.setvariable variable=backend;isOutput=true]$backend"
+            name: filter
+            displayName: Filter changed paths
+            env:
+              BUILD_REASON: $(Build.Reason)
+              TARGET_BRANCH: $(System.PullRequest.TargetBranch)
+
   - stage: Build
+    dependsOn: Changes
+    condition: and(succeeded(), eq(dependencies.Changes.outputs['Changes.filter.code'], 'true'))
     jobs:
       - job: Build
         displayName: Build
+        timeoutInMinutes: 20
         steps:
           - template: .azure-pipelines/steps/gradle-setup.yml
-          - bash: ./gradlew :androidApp:assembleDebug
-            displayName: Assemble debug APK
+          - bash: ./gradlew :androidApp:assembleDebug :e2e:compileTestKotlin
+            displayName: Assemble debug APK and compile E2E tests
           - publish: androidApp/build/outputs/apk/debug
             artifact: debug-apk
             displayName: Publish APK
@@ -56,10 +99,11 @@ stages:
     jobs:
       - job: UnitTests
         displayName: Unit tests
+        timeoutInMinutes: 20
         steps:
           - template: .azure-pipelines/steps/gradle-setup.yml
           # testAndroidHostTest covers the KMP modules, testDebugUnitTest the app module
-          - bash: ./gradlew testDebugUnitTest testAndroidHostTest
+          - bash: ./gradlew testDebugUnitTest testAndroidHostTest --continue
             displayName: Run unit tests
           - task: PublishTestResults@2
             displayName: Publish test results
@@ -71,6 +115,7 @@ stages:
 
       - job: AndroidLint
         displayName: Android Lint
+        timeoutInMinutes: 20
         steps:
           - template: .azure-pipelines/steps/gradle-setup.yml
           - bash: ./gradlew :androidApp:lintDebug
@@ -82,8 +127,10 @@ stages:
 
       - job: CodeStyle
         displayName: Code style
+        timeoutInMinutes: 15
         steps:
           - template: .azure-pipelines/steps/gradle-setup.yml
+          # Rules in .editorconfig; fix locally with ./gradlew ktlintFormat
           - bash: ./gradlew ktlintCheck
             displayName: Run ktlint
           - bash: |
@@ -96,9 +143,12 @@ stages:
             displayName: Publish ktlint report
             condition: failed()
 
+      # The same analysis as the SonarQube job in .github/workflows/ci.yml. The scan waits for the
+      # Quality Gate, so a failed gate fails this job and CI result.
       - ${{ if eq(variables.sonarEnabled, 'true') }}:
           - job: SonarQube
             displayName: SonarQube
+            timeoutInMinutes: 20
             steps:
               - template: .azure-pipelines/steps/gradle-setup.yml
               - task: SonarCloudPrepare@3
@@ -116,7 +166,6 @@ stages:
                     sonar.test.inclusions=**/src/*Test/**/*.kt
                     sonar.exclusions=**/build/**,iosApp/**,azure-backend/**,amplify-backend/**
                     sonar.coverage.jacoco.xmlReportPaths=build/reports/kover/report.xml
-                    # Wait for the Quality Gate: a failed gate fails the analysis step, this job and CI result
                     sonar.qualitygate.wait=true
                     sonar.qualitygate.timeout=300
               - bash: ./gradlew koverXmlReport
@@ -126,49 +175,7 @@ stages:
                 inputs:
                   pollingTimeoutSec: "300"
 
-  - stage: Result
-    displayName: CI result
-    dependsOn: [ Build, Verify ]
-    condition: always()
-    jobs:
-      - job: Result
-        displayName: CI result
-        variables:
-          buildResult: $[ stageDependencies.Build.Build.result ]
-          unitTestsResult: $[ stageDependencies.Verify.UnitTests.result ]
-          lintResult: $[ stageDependencies.Verify.AndroidLint.result ]
-          codeStyleResult: $[ stageDependencies.Verify.CodeStyle.result ]
-          sonarResult: $[ stageDependencies.Verify.SonarQube.result ]
-        steps:
-          - checkout: none
-          - bash: |
-              failed=0
-              check() {
-                echo "$1: ${2:-not run}"
-                # Empty or an unexpanded "$(...)" means the job is not in this run
-                # (SonarQube while sonarEnabled is false)
-                case "$2" in
-                  Succeeded|SucceededWithIssues|Skipped|""|'$('*) ;;
-                  *) failed=1 ;;
-                esac
-              }
-              check "Build" "${BUILD_RESULT:-}"
-              check "Unit tests" "${UNIT_TESTS_RESULT:-}"
-              check "Android Lint" "${LINT_RESULT:-}"
-              check "Code style" "${CODE_STYLE_RESULT:-}"
-              check "SonarQube" "${SONAR_RESULT:-}"
-              # Build must have run: if it failed or was cancelled, nothing else ran
-              [ "${BUILD_RESULT:-}" = "Succeeded" ] || failed=1
-              exit $failed
-            env:
-              BUILD_RESULT: $(buildResult)
-              UNIT_TESTS_RESULT: $(unitTestsResult)
-              LINT_RESULT: $(lintResult)
-              CODE_STYLE_RESULT: $(codeStyleResult)
-              SONAR_RESULT: $(sonarResult)
-            displayName: Check job results
-
-  # The E2E line runs next to Verify, like in .github/workflows/ci.yml; CI result doesn't depend on it.
+  # The E2E line runs next to Verify; CI result doesn't depend on it.
   - stage: E2E
     displayName: E2E tests
     dependsOn: Build
@@ -194,12 +201,21 @@ stages:
               testResultsFormat: JUnit
               testResultsFiles: "e2e/build/test-results/e2eTest/TEST-*.xml"
               testRunTitle: E2E tests
-          - publish: $(Agent.TempDirectory)
+          # The screen each failing test ended on, plus the emulator and Appium logs
+          - bash: |
+              mkdir -p "$(Build.ArtifactStagingDirectory)/e2e"
+              cp -r e2e/build/reports/e2e-failures "$(Build.ArtifactStagingDirectory)/e2e/" 2>/dev/null || true
+              cp "$(Agent.TempDirectory)"/*.log "$(Build.ArtifactStagingDirectory)/e2e/" 2>/dev/null || true
+            displayName: Collect E2E reports
+            condition: failed()
+          - publish: $(Build.ArtifactStagingDirectory)/e2e
             # One artifact per attempt, so re-running the stage doesn't clash with the last upload
-            artifact: e2e-logs-$(System.JobAttempt)
-            displayName: Publish emulator and Appium logs
+            artifact: e2e-reports-$(System.JobAttempt)
+            displayName: Publish E2E reports
             condition: failed()
 
+  # The E2E line's own result, so a failing emulator run never blocks CI result. It passes when
+  # E2E tests was skipped because a docs-only change skipped Build.
   - stage: E2EResult
     displayName: E2E result
     dependsOn: E2E
@@ -214,9 +230,130 @@ stages:
           - bash: |
               echo "E2E tests: ${E2E_RESULT:-not run}"
               case "${E2E_RESULT:-}" in
-                Succeeded|SucceededWithIssues) ;;
-                *) exit 1 ;;
+                Failed|Canceled) exit 1 ;;
               esac
             env:
               E2E_RESULT: $(e2eResult)
             displayName: Check E2E result
+
+  # The Function App and its tests, built once with warnings as errors: the backend's lint.
+  - stage: BackendBuild
+    displayName: Backend build
+    dependsOn: Changes
+    condition: and(succeeded(), eq(dependencies.Changes.outputs['Changes.filter.backend'], 'true'))
+    jobs:
+      - job: BackendBuild
+        displayName: Backend build
+        timeoutInMinutes: 10
+        steps:
+          - template: .azure-pipelines/steps/dotnet-setup.yml
+          - bash: dotnet build $(backendTestProject) -warnaserror
+            displayName: Build with warnings as errors
+
+  - stage: BackendVerify
+    displayName: Backend verify
+    dependsOn: BackendBuild
+    jobs:
+      # The domain and API layers on fakes, and the mappers: no Azure, no emulator.
+      - job: BackendUnitTests
+        displayName: Backend unit tests
+        timeoutInMinutes: 10
+        steps:
+          - template: .azure-pipelines/steps/dotnet-setup.yml
+          - bash: >-
+              dotnet test $(backendTestProject) --filter "Category!=Azurite"
+              --logger trx --results-directory "$(Agent.TempDirectory)/unit-tests"
+            displayName: Run unit tests
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: "$(Agent.TempDirectory)/unit-tests/*.trx"
+              testRunTitle: Backend unit tests
+              failTaskOnMissingResultsFile: true
+
+      # The data layer on Azurite (local Table Storage), run as a service container: no secrets.
+      - job: BackendIntegrationTests
+        displayName: Backend integration tests
+        timeoutInMinutes: 10
+        services:
+          azurite: azurite
+        steps:
+          - template: .azure-pipelines/steps/dotnet-setup.yml
+          - bash: >-
+              dotnet test $(backendTestProject) --filter "Category=Azurite"
+              --logger trx --results-directory "$(Agent.TempDirectory)/integration-tests"
+            displayName: Run integration tests on Azurite
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: "$(Agent.TempDirectory)/integration-tests/*.trx"
+              testRunTitle: Backend integration tests
+              failTaskOnMissingResultsFile: true
+
+      # dotnet format with the .editorconfig; run the same commands without --verify-no-changes to fix.
+      - job: BackendCodeStyle
+        displayName: Backend code style
+        timeoutInMinutes: 10
+        steps:
+          - template: .azure-pipelines/steps/dotnet-setup.yml
+          - bash: |
+              dotnet format azure-backend/src/CyVault.Api/CyVault.Api.csproj --verify-no-changes
+              dotnet format $(backendTestProject)/CyVault.Api.Tests.csproj --verify-no-changes
+            displayName: Check formatting
+
+  # The backend line's result, so CI result has one line from the backend. Backend build is checked
+  # too: when it fails, the stages after it are skipped, which alone would pass.
+  - stage: BackendResult
+    displayName: Backend result
+    dependsOn: [ BackendBuild, BackendVerify ]
+    condition: always()
+    jobs:
+      - job: BackendResult
+        displayName: Backend result
+        variables:
+          buildResult: $[ stageDependencies.BackendBuild.BackendBuild.result ]
+          unitTestsResult: $[ stageDependencies.BackendVerify.BackendUnitTests.result ]
+          integrationTestsResult: $[ stageDependencies.BackendVerify.BackendIntegrationTests.result ]
+          codeStyleResult: $[ stageDependencies.BackendVerify.BackendCodeStyle.result ]
+        steps:
+          - checkout: none
+          - template: .azure-pipelines/steps/check-results.yml
+            parameters:
+              results: |
+                Backend build=$(buildResult)
+                Backend unit tests=$(unitTestsResult)
+                Backend integration tests=$(integrationTestsResult)
+                Backend code style=$(codeStyleResult)
+
+  # One check for branch protection: passes when every job passed or was skipped (docs-only change).
+  - stage: Result
+    displayName: CI result
+    dependsOn: [ Changes, Build, Verify, BackendResult ]
+    condition: always()
+    jobs:
+      - job: Result
+        displayName: CI result
+        variables:
+          changesResult: $[ stageDependencies.Changes.Changes.result ]
+          buildResult: $[ stageDependencies.Build.Build.result ]
+          unitTestsResult: $[ stageDependencies.Verify.UnitTests.result ]
+          lintResult: $[ stageDependencies.Verify.AndroidLint.result ]
+          codeStyleResult: $[ stageDependencies.Verify.CodeStyle.result ]
+          sonarResult: $[ stageDependencies.Verify.SonarQube.result ]
+          backendResult: $[ stageDependencies.BackendResult.BackendResult.result ]
+        steps:
+          - checkout: none
+          - template: .azure-pipelines/steps/check-results.yml
+            parameters:
+              results: |
+                Changes=$(changesResult)
+                Build=$(buildResult)
+                Unit tests=$(unitTestsResult)
+                Android Lint=$(lintResult)
+                Code style=$(codeStyleResult)
+                SonarQube=$(sonarResult)
+                Backend result=$(backendResult)

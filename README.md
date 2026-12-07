@@ -258,8 +258,9 @@ release, a version tag publishes through [Continuous delivery](#continuous-deliv
 
 The same flow runs in two places, on every pull request and push to `main`:
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) in GitHub Actions and
-[`azure-pipelines.yml`](azure-pipelines.yml) in Azure Pipelines. Changes that only touch the backends,
-`docs/` or Markdown skip it.
+[`azure-pipelines.yml`](azure-pipelines.yml) in Azure Pipelines. The Android jobs run for app changes and
+the backend jobs for `azure-backend/` changes; changes that only touch `docs/`, `iosApp/`,
+`amplify-backend/` or Markdown run neither.
 
 ![CI flow: Build, then Unit tests, Android Lint, Code style and SonarQube into CI result, and E2E tests into E2E result](docs/ci-flow.svg)
 
@@ -274,8 +275,8 @@ The same flow runs in two places, on every pull request and push to `main`:
 | E2E tests | `:e2e:e2eTest` through `e2e/run-e2e.sh`: Appium drives the debug APK on an emulator |
 | E2E result | Fails if E2E tests failed; **CI result** doesn't depend on it |
 
-In GitHub Actions the first job, **Changes**, does the path filtering; Azure does it with its
-`paths.exclude` trigger and groups the checks in a **Verify** stage.
+In both, the first job, **Changes**, does the path filtering. Azure draws stages, not jobs, so it groups
+the checks in a **Verify** and a **Backend verify** stage; open a run's Summary to see the graph.
 
 To set it up:
 
