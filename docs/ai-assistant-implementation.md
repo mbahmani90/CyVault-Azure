@@ -154,8 +154,8 @@ the index means embedding every balance again.
 
 **What:** every saved balance is copied to the `balances` index in AI Search, with its vector, so
 AI Search can find it by meaning. Diagram: [semantic-search-balances.svg](semantic-search-balances.svg).
-- **`BalanceIndex`** ([Balance/BalanceIndex.cs](../azure-backend/src/CyVault.Api/Balance/BalanceIndex.cs)),
-  with the `Azure.Search.Documents` SDK (12.1.0) and the Function's Managed Identity.
+- **`AiSearchBalanceIndex`** ([Balance/Data/AiSearchBalanceIndex.cs](../azure-backend/src/CyVault.Api/Balance/Data/AiSearchBalanceIndex.cs)),
+  the data layer's `IBalanceSearchIndex`, with the `Azure.Search.Documents` SDK (12.1.0) and the Function's Managed Identity.
 - **One document per balance** (`BalanceSearchDocument`): `id` (`oid` + `_` + balance ID),
   `oid` (filterable: every search will filter on it), `balanceId`, `name` and `description`
   (keyword-searchable), `amount` (decimal string, like the table), `currency`, `type`, `date`
@@ -163,12 +163,13 @@ AI Search can find it by meaning. Diagram: [semantic-search-balances.svg](semant
 - **Creates the index itself:** Bicep can't create indexes, so the first save or delete on each
   Function instance runs `CreateOrUpdateIndex` from `BalanceSearchDocument`. That's what the
   *Search Service Contributor* role from step 5 is for.
-- **`BalanceWriter`** calls it after the table write:
+- **The `SaveBalance` and `DeleteBalance` use cases** call it after the table write
+  (layers: [backend-layers-add-balance.svg](backend-layers-add-balance.svg)):
   - **Save:** embeds name + description with `TextEmbeddings` and uploads the document. Upload
     replaces the whole document, so an old vector never outlives a new text. When an edit moves
     the balance (new date, new ID), the old document is removed.
   - **Delete:** removes the document.
-  - Transfers save their balance rows through `BalanceWriter` too, so they're indexed as well.
+  - Transfers save their balance rows through `SaveBalance.WriteAsync` too, so they're indexed as well.
 
 **The table stays the source of truth.** If embedding or indexing fails, the balance is still
 saved and the request still succeeds; a warning is logged, and the next save of that balance
@@ -220,7 +221,7 @@ I spend on fruit last month?". This is part B of [rag-flow-azure.svg](rag-flow-a
 both read-only:
 | Tool | Arguments | What runs | Returns |
 |---|---|---|---|
-| `search_balances` | `text`, optional `from` / `to` (YYYY-MM-DD) | embeds `text`, then a vector search in AI Search filtered by `oid` and the dates (`BalanceIndex.SearchAsync`) | up to 100 matches: id, name, description, amount, currency, type, date |
+| `search_balances` | `text`, optional `from` / `to` (YYYY-MM-DD) | embeds `text`, then a vector search in AI Search filtered by `oid` and the dates (`AiSearchBalanceIndex.SearchAsync`) | up to 100 matches: id, name, description, amount, currency, type, date |
 | `sum_balances` | `ids` (up to 500) | reads those rows from the **table** (the source of truth) in the user's own partition and adds them up in code | per currency: spent, received, net, count; plus ids not found |
 
 **The model judges meaning, code does the math.** The instructions say: search, keep only the
@@ -233,7 +234,7 @@ id from someone else's data is simply "not found".
 **Match quality:**
 - The vector search runs **after** the `oid` and date filter (`PreFilter`), so the nearest
   balances are all the user's own.
-- A match needs a cosine similarity of at least **0.30** (`BalanceIndex.MinSimilarity`), a
+- A match needs a cosine similarity of at least **0.30** (`AiSearchBalanceIndex.MinSimilarity`), a
   starting value to tune with real questions. The model still checks every match.
 - At 100 matches the tool says there may be more, so the model can narrow the dates.
 

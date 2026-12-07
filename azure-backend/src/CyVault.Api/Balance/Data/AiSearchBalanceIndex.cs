@@ -8,60 +8,19 @@ using Azure.Search.Documents.Indexes;
 using Azure.Search.Documents.Indexes.Models;
 using Azure.Search.Documents.Models;
 using CyVault.Api.Assistant;
+using CyVault.Api.Balance.Domain;
 using Microsoft.Extensions.Logging;
 
-namespace CyVault.Api.Balance;
+namespace CyVault.Api.Balance.Data;
 
 /// <summary>
-/// One balance in the AI Search index: the searchable copy of a balances-table row, with the vector
-/// of its name and description. The table stays the source of truth; this copy exists only so
-/// AI Search can find balances by meaning ("fruit" finds "banana").
-/// </summary>
-public sealed class BalanceSearchDocument
-{
-    /// <summary>oid + "_" + the balance ID: unique across users, and only letters, digits, '-' and '_'.</summary>
-    [SimpleField(IsKey = true)]
-    public string Id { get; set; } = "";
-
-    /// <summary>The owner. Every search filters on it, so a user only ever finds their own balances.</summary>
-    [SimpleField(IsFilterable = true)]
-    public string Oid { get; set; } = "";
-
-    /// <summary>The balance's RowKey, to read the row back from the table.</summary>
-    [SimpleField]
-    public string BalanceId { get; set; } = "";
-
-    [SearchableField]
-    public string Name { get; set; } = "";
-
-    [SearchableField]
-    public string Description { get; set; } = "";
-
-    /// <summary>Invariant decimal string, as in the table: a double would round money.</summary>
-    [SimpleField]
-    public string Amount { get; set; } = "0";
-
-    [SimpleField(IsFilterable = true)]
-    public string Currency { get; set; } = "";
-
-    [SimpleField(IsFilterable = true)]
-    public string Type { get; set; } = "";
-
-    [SimpleField(IsFilterable = true, IsSortable = true)]
-    public DateTimeOffset? Date { get; set; }
-
-    /// <summary>The name and description as 1536 numbers; null when embedding failed.</summary>
-    [VectorSearchField(VectorSearchDimensions = BalanceIndex.Dimensions, VectorSearchProfileName = BalanceIndex.VectorProfile)]
-    public float[]? Vector { get; set; }
-}
-
-/// <summary>
-/// Keeps the AI Search index in step with the balances table: <see cref="BalanceWriter"/> calls it
-/// after every save and delete. A failure here never fails the request (the table write already
+/// The AI Search index of balances, kept in step with the balances table: the balance use cases
+/// call it after every save and delete. A failure here never fails the request (the table write already
 /// happened); it's logged, and the balance is indexed again on its next save.
 /// </summary>
-public sealed class BalanceIndex(
-    SearchIndexClient? indexes, string indexName, TextEmbeddings embeddings, ILogger<BalanceIndex> logger)
+public sealed class AiSearchBalanceIndex(
+    SearchIndexClient? indexes, string indexName, TextEmbeddings embeddings, ILogger<AiSearchBalanceIndex> logger)
+    : IBalanceSearchIndex
 {
     public const int Dimensions = 1536;
     public const string VectorProfile = "balance-vectors";
@@ -76,25 +35,14 @@ public sealed class BalanceIndex(
     private readonly SearchClient? search = indexes?.GetSearchClient(indexName);
     private Task? indexReady;
 
-    public async Task SaveAsync(BalanceEntity balance, CancellationToken cancellationToken)
+    public async Task SaveAsync(BalanceRecord balance, CancellationToken cancellationToken)
     {
         if (search is null) return;
 
-        var document = new BalanceSearchDocument
-        {
-            Id = KeyOf(balance.PartitionKey, balance.RowKey),
-            Oid = balance.PartitionKey,
-            BalanceId = balance.RowKey,
-            Name = balance.Name,
-            Description = balance.Description,
-            Amount = balance.Amount,
-            Currency = balance.Currency,
-            Type = balance.Type,
-            Date = balance.Date,
-            Vector = await embeddings.TryEmbedAsync($"{balance.Name}\n{balance.Description}".Trim(), cancellationToken),
-        };
+        var vector = await embeddings.TryEmbedAsync($"{balance.Name}\n{balance.Description}".Trim(), cancellationToken);
+        var document = BalanceSearchMapper.ToDocument(balance, vector);
 
-        await TryAsync("index", balance.RowKey, async () =>
+        await TryAsync("index", balance.Id, async () =>
         {
             await EnsureIndexAsync(cancellationToken);
             // Upload replaces the whole document, so an old vector never outlives a new text.
@@ -103,14 +51,14 @@ public sealed class BalanceIndex(
     }
 
     /// <summary>Removing a balance that isn't in the index does nothing.</summary>
-    public async Task DeleteAsync(string oid, string rowKey, CancellationToken cancellationToken)
+    public async Task DeleteAsync(string oid, string id, CancellationToken cancellationToken)
     {
         if (search is null) return;
 
-        await TryAsync("remove", rowKey, async () =>
+        await TryAsync("remove", id, async () =>
         {
             await EnsureIndexAsync(cancellationToken);
-            await search.DeleteDocumentsAsync("id", [KeyOf(oid, rowKey)], cancellationToken: cancellationToken);
+            await search.DeleteDocumentsAsync("id", [BalanceSearchMapper.KeyOf(oid, id)], cancellationToken: cancellationToken);
         });
     }
 
@@ -170,8 +118,6 @@ public sealed class BalanceIndex(
 
     // For cosine, AI Search scores a vector match as 1 / (1 + distance), with distance = 1 - similarity.
     private static double SimilarityOf(double score) => 2 - 1 / score;
-
-    private static string KeyOf(string oid, string rowKey) => $"{oid}_{rowKey}";
 
     private async Task TryAsync(string action, string rowKey, Func<Task> call)
     {
