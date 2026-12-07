@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Azure.Data.Tables;
-using CyVault.Api.Balance;
+using CyVault.Api.Balance.Data;
 using OpenAI.Chat;
 
 namespace CyVault.Api.Assistant;
@@ -11,7 +11,7 @@ namespace CyVault.Api.Assistant;
 /// user only: the oid comes from the token, and no tool takes a user ID, so the model can't reach
 /// anyone else's data whatever it asks for. All tools only read.
 /// </summary>
-public sealed class AssistantTools(BalanceIndex index, TableClient balances)
+public sealed class AssistantTools(AiSearchBalanceIndex index, TableClient balances)
 {
     public const int MaxIdsToSum = 500;
 
@@ -86,7 +86,7 @@ public sealed class AssistantTools(BalanceIndex index, TableClient balances)
         return new
         {
             count = matches.Count,
-            note = matches.Count == BalanceIndex.MaxMatches
+            note = matches.Count == AiSearchBalanceIndex.MaxMatches
                 ? "There may be more matches than these: search a shorter date range to see them all."
                 : null,
             matches = matches.Select(m => new
@@ -126,7 +126,7 @@ public sealed class AssistantTools(BalanceIndex index, TableClient balances)
             .GroupBy(r => r.row!.Currency)
             .Select(group =>
             {
-                var signed = group.Select(r => BalanceTypes.SignedAmount(r.row!)).ToList();
+                var signed = group.Select(r => BalanceEntityMapper.ToDomain(r.row!).SignedAmount).ToList();
                 var spent = -signed.Where(a => a < 0).Sum();
                 var received = signed.Where(a => a > 0).Sum();
                 return new { currency = group.Key, spent, received, net = received - spent, count = signed.Count };

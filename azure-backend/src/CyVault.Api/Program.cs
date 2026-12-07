@@ -7,7 +7,9 @@ using Azure.Search.Documents;
 using Azure.Search.Documents.Indexes;
 using Azure.Storage.Blobs;
 using CyVault.Api.Assistant;
-using CyVault.Api.Balance;
+using CyVault.Api.Balance.Data;
+using CyVault.Api.Balance.Domain;
+using CyVault.Api.Balance.Domain.UseCases;
 using CyVault.Api.Card;
 using CyVault.Api.Device;
 using CyVault.Api.Push;
@@ -55,7 +57,7 @@ builder.Services.AddSingleton(sp => new TextEmbeddings(
         : null,
     sp.GetRequiredService<ILogger<TextEmbeddings>>()));
 builder.Services.AddSingleton(sp => new AssistantTools(
-    sp.GetRequiredService<BalanceIndex>(), sp.GetRequiredService<TableClient>()));
+    sp.GetRequiredService<AiSearchBalanceIndex>(), sp.GetRequiredService<TableClient>()));
 builder.Services.AddSingleton(sp => new AssistantChat(
     Deployment(builder.Configuration.GetSection("Assistant"), "Deployment") is { } chatModel
         ? foundry?.GetChatClient(chatModel)
@@ -65,8 +67,16 @@ builder.Services.AddSingleton(sp => new AssistantChat(
 builder.Services.AddSingleton(sp => CreateBalanceIndex(
     builder.Configuration.GetSection("Search"),
     sp.GetRequiredService<TextEmbeddings>(),
-    sp.GetRequiredService<ILogger<BalanceIndex>>()));
-builder.Services.AddSingleton<BalanceWriter>();
+    sp.GetRequiredService<ILogger<AiSearchBalanceIndex>>()));
+// Balances, layer by layer: the use cases see only the interfaces; the data layer implements them.
+builder.Services.AddSingleton<IBalanceSearchIndex>(sp => sp.GetRequiredService<AiSearchBalanceIndex>());
+builder.Services.AddSingleton<IBalanceRepository, TableBalanceRepository>();
+builder.Services.AddSingleton<IBalanceCards, TableBalanceCards>();
+builder.Services.AddSingleton<ListBalances>();
+builder.Services.AddSingleton<GetBalanceTotals>();
+builder.Services.AddSingleton<GetBalance>();
+builder.Services.AddSingleton<SaveBalance>();
+builder.Services.AddSingleton<DeleteBalance>();
 builder.Services.AddSingleton(_ => CreateCardTables(builder.Configuration.GetSection("CardStorage")));
 builder.Services.AddSingleton(_ => CreateCardEncryption(builder.Configuration.GetSection("CardEncryption")));
 builder.Services.AddSingleton(_ => CreateTransferTable(builder.Configuration.GetSection("TransferStorage")));
@@ -111,15 +121,16 @@ static string? Deployment(IConfigurationSection config, string key) =>
 
 // The AI Search service, reached with the Managed Identity in Azure (or `az login` locally); key
 // login is off. Without an endpoint (local runs against Azurite) nothing is indexed.
-static BalanceIndex CreateBalanceIndex(IConfigurationSection config, TextEmbeddings embeddings, ILogger<BalanceIndex> logger)
+static AiSearchBalanceIndex CreateBalanceIndex(
+    IConfigurationSection config, TextEmbeddings embeddings, ILogger<AiSearchBalanceIndex> logger)
 {
     var endpoint = config["Endpoint"];
     var indexName = config["IndexName"] ?? "balances";
     var indexes = string.IsNullOrEmpty(endpoint)
         ? null
         : new SearchIndexClient(
-            new Uri(endpoint), new DefaultAzureCredential(), new SearchClientOptions { Serializer = BalanceIndex.Serializer });
-    return new BalanceIndex(indexes, indexName, embeddings, logger);
+            new Uri(endpoint), new DefaultAzureCredential(), new SearchClientOptions { Serializer = AiSearchBalanceIndex.Serializer });
+    return new AiSearchBalanceIndex(indexes, indexName, embeddings, logger);
 }
 
 // Google only trusts the Function App's Managed Identity, so without a project (local runs) no
