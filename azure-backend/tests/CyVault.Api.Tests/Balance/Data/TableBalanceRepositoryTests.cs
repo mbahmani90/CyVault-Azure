@@ -133,7 +133,12 @@ public sealed class TableBalanceRepositoryTests : IAsyncLifetime
         var key = BalanceKey.For(March, "legacy");
         await table.UpsertEntityAsync(new BalanceEntity
         {
-            PartitionKey = Oid, RowKey = key, Name = "Old", Amount = "-7.25", Currency = "EUR", Date = March,
+            PartitionKey = Oid,
+            RowKey = key,
+            Name = "Old",
+            Amount = "-7.25",
+            Currency = "EUR",
+            Date = March,
         });
         await repository.SaveAsync(Balance("a", 10, March, BalanceTypes.Income), null, None);
 

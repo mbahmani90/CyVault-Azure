@@ -76,8 +76,12 @@ fakes, the data layer (`TableBalanceRepository`) on Azurite. With Azurite runnin
 dotnet test tests/CyVault.Api.Tests
 ```
 
-CI runs them on every change under `azure-backend/`, with Azurite as a container: the Backend
-tests job in `.github/workflows/ci.yml`, and `azure-pipelines-backend.yml`.
+Only the unit tests (no Azurite needed): `dotnet test tests/CyVault.Api.Tests --filter "Category!=Azurite"`.
+Fix formatting: `dotnet format src/CyVault.Api/CyVault.Api.csproj` and the same for the test project.
+
+CI runs on every change under `azure-backend/`, in `.github/workflows/ci.yml` and
+`azure-pipelines-backend.yml`: a build with warnings as errors, then unit tests, integration tests
+(Azurite as a container) and a `dotnet format` check in parallel.
 
 ## Deploy to Azure
 

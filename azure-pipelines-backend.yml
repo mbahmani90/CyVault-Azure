@@ -1,9 +1,13 @@
-# Backend tests, the same as the Backend tests job in .github/workflows/ci.yml: the Function App's
-# domain and API layers on fakes, its data layer on Azurite (local Table Storage). No Azure
-# account or secret is needed.
+# Backend CI, the same as the backend jobs in .github/workflows/ci.yml:
+#   Build ─┬─► Unit tests        ─┐
+#          ├─► Integration tests ─┼─► Result
+#          └─► Code style        ─┘
+# Build compiles the Function App and its tests with warnings as errors. Unit tests run the domain
+# and API layers on fakes; integration tests run the data layer on Azurite (local Table Storage).
+# No Azure account or secret is needed.
 # A pipeline of its own, as azure-pipelines.yml leaves out azure-backend/**: create it in Azure
-# DevOps from this file (Pipelines → New pipeline → Existing YAML file), and make its run a
-# required check on main next to CI result.
+# DevOps from this file (Pipelines → New pipeline → Existing YAML file), and make its "Result"
+# a required check on main next to CI result.
 
 trigger:
   branches:
@@ -22,29 +26,105 @@ pr:
 pool:
   vmImage: ubuntu-latest
 
+variables:
+  testProject: azure-backend/tests/CyVault.Api.Tests
+
 resources:
   containers:
     - container: azurite
       image: mcr.microsoft.com/azure-storage/azurite
       ports: [ "10002:10002" ]
 
-jobs:
-  - job: BackendTests
-    displayName: Backend tests
-    timeoutInMinutes: 15
-    services:
-      azurite: azurite
-    steps:
-      - task: UseDotNet@2
-        displayName: Use .NET 10
-        inputs:
-          version: 10.0.x
-      - bash: dotnet test azure-backend/tests/CyVault.Api.Tests --logger trx --results-directory "$(Agent.TempDirectory)/backend-tests"
-        displayName: Run backend tests
-      - task: PublishTestResults@2
-        displayName: Publish test results
-        condition: succeededOrFailed()
-        inputs:
-          testResultsFormat: VSTest
-          testResultsFiles: "$(Agent.TempDirectory)/backend-tests/*.trx"
-          failTaskOnMissingResultsFile: true
+stages:
+  - stage: Build
+    jobs:
+      - job: Build
+        displayName: Backend build
+        timeoutInMinutes: 10
+        steps:
+          - task: UseDotNet@2
+            displayName: Use .NET 10
+            inputs:
+              version: 10.0.x
+          - bash: dotnet build $(testProject) -warnaserror
+            displayName: Build with warnings as errors
+
+  - stage: Verify
+    dependsOn: Build
+    jobs:
+      - job: UnitTests
+        displayName: Backend unit tests
+        timeoutInMinutes: 10
+        steps:
+          - task: UseDotNet@2
+            displayName: Use .NET 10
+            inputs:
+              version: 10.0.x
+          - bash: >-
+              dotnet test $(testProject) --filter "Category!=Azurite"
+              --logger trx --results-directory "$(Agent.TempDirectory)/unit-tests"
+            displayName: Run unit tests
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: "$(Agent.TempDirectory)/unit-tests/*.trx"
+              failTaskOnMissingResultsFile: true
+
+      - job: IntegrationTests
+        displayName: Backend integration tests
+        timeoutInMinutes: 10
+        services:
+          azurite: azurite
+        steps:
+          - task: UseDotNet@2
+            displayName: Use .NET 10
+            inputs:
+              version: 10.0.x
+          - bash: >-
+              dotnet test $(testProject) --filter "Category=Azurite"
+              --logger trx --results-directory "$(Agent.TempDirectory)/integration-tests"
+            displayName: Run integration tests on Azurite
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: "$(Agent.TempDirectory)/integration-tests/*.trx"
+              failTaskOnMissingResultsFile: true
+
+      - job: CodeStyle
+        displayName: Backend code style
+        timeoutInMinutes: 10
+        steps:
+          - task: UseDotNet@2
+            displayName: Use .NET 10
+            inputs:
+              version: 10.0.x
+          # Run the same commands without --verify-no-changes to fix.
+          - bash: |
+              dotnet format azure-backend/src/CyVault.Api/CyVault.Api.csproj --verify-no-changes
+              dotnet format $(testProject)/CyVault.Api.Tests.csproj --verify-no-changes
+            displayName: Check formatting
+
+  # One check for branch protection: fails if any job above failed or was cancelled.
+  - stage: Result
+    dependsOn: [ Build, Verify ]
+    condition: always()
+    jobs:
+      - job: Result
+        displayName: Result
+        variables:
+          buildResult: $[ stageDependencies.Build.Build.result ]
+          unitTestsResult: $[ stageDependencies.Verify.UnitTests.result ]
+          integrationTestsResult: $[ stageDependencies.Verify.IntegrationTests.result ]
+          codeStyleResult: $[ stageDependencies.Verify.CodeStyle.result ]
+        steps:
+          - checkout: none
+          - bash: |
+              echo "Build: $(buildResult), unit tests: $(unitTestsResult), integration tests: $(integrationTestsResult), code style: $(codeStyleResult)"
+              for result in "$(buildResult)" "$(unitTestsResult)" "$(integrationTestsResult)" "$(codeStyleResult)"; do
+                if [ "$result" = "Failed" ] || [ "$result" = "Canceled" ]; then exit 1; fi
+              done
+            displayName: Check results
