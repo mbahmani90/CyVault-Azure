@@ -6,6 +6,7 @@
     <string name="vault_home_sign_out_description">Sign Out</string>
     <string name="vault_home_open_menu_description">Open Menu</string>
     <string name="vault_home_logo_description">CyVault logo</string>
+    <string name="vault_home_assistant_description">AI assistant</string>
     <string name="vault_home_change_photo_description">Change profile photo</string>
     <string name="vault_home_photo_updated">Profile photo updated</string>
     <string name="vault_home_cards">Cards</string>
@@ -130,4 +131,18 @@
     <string name="add_card_phone_number_placeholder">+351 9XX XXX XXX</string>
     <string name="add_card_bank_name">Bank name</string>
     <string name="add_card_submit">Add card</string>
+
+    <!-- Assistant Screen -->
+    <string name="assistant_title">Assistant</string>
+    <string name="assistant_intro_title">Ask about your money</string>
+    <string name="assistant_intro_message">I search your balances and add them up for you.</string>
+    <string name="assistant_suggestion_fruit">How much did I spend on fruit this month?</string>
+    <string name="assistant_suggestion_car">What did my car cost me this year?</string>
+    <string name="assistant_suggestion_income">How much income did I get last month?</string>
+    <string name="assistant_question_placeholder">Ask a question</string>
+    <string name="assistant_send_description">Send</string>
+    <string name="assistant_thinking">Thinking…</string>
+    <string name="assistant_error_busy">The assistant can't answer right now. Try again shortly.</string>
+    <string name="assistant_error_timed_out">The assistant took too long. Try again.</string>
+    <string name="assistant_error_failed">Couldn't get an answer. Try again.</string>
 </resources>

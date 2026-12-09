@@ -27,6 +27,7 @@ internal fun VaultHomeScreenEffect(
     snackBarHostState: SnackbarHostState,
     onSignedOut: () -> Unit,
     onAddCard: () -> Unit,
+    onOpenAssistant: () -> Unit,
     onRefreshBalances: () -> Unit,
 ) {
     LaunchedEffect(Unit) {
@@ -34,6 +35,7 @@ internal fun VaultHomeScreenEffect(
             when (effect) {
                 VaultHomeEffect.NavigateToLogin -> onSignedOut()
                 VaultHomeEffect.NavigateToAddCard -> onAddCard()
+                VaultHomeEffect.NavigateToAssistant -> onOpenAssistant()
                 VaultHomeEffect.RefreshBalances -> onRefreshBalances()
                 is VaultHomeEffect.ShowError -> snackBarHostState.showSnackbar(effect.message)
                 VaultHomeEffect.CardDeleted -> snackBarHostState.showSnackbar("Card deleted")

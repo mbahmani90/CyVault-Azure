@@ -131,6 +131,7 @@ class VaultHomeViewModel(
                 _effect.send(VaultHomeEffect.CloseDrawer)
                 _effect.send(VaultHomeEffect.NavigateToAddCard)
             }
+            VaultHomeIntent.OpenAssistant -> viewModelScope.launch { _effect.send(VaultHomeEffect.NavigateToAssistant) }
             VaultHomeIntent.ShowAddItemDialog -> openItemDialog(editing = null)
             VaultHomeIntent.DismissAddItemDialog -> _state.update {
                 it.copy(isAddItemDialogVisible = false, editingBalance = null, isItemCardMenuOpen = false)

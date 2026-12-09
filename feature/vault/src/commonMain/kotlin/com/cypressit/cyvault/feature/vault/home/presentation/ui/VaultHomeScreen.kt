@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCard
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -91,6 +92,7 @@ import cyvault.vault.generated.resources.cyvault_logo
 import cyvault.vault.generated.resources.vault_home_add_item_cancel
 import cyvault.vault.generated.resources.vault_home_add_item_description_fab
 import cyvault.vault.generated.resources.vault_home_add_sample_balances
+import cyvault.vault.generated.resources.vault_home_assistant_description
 import cyvault.vault.generated.resources.vault_home_balance_delete_confirm
 import cyvault.vault.generated.resources.vault_home_balance_delete_message
 import cyvault.vault.generated.resources.vault_home_balance_delete_title
@@ -175,6 +177,7 @@ private fun Double.fmt2dp(): String {
 @Composable
 internal fun VaultHomeScreen(
     onAddCardClick: () -> Unit,
+    onAssistantClick: () -> Unit,
     onSignedOut: () -> Unit,
     viewModel: VaultHomeViewModel = koinViewModel(),
 ) {
@@ -200,6 +203,7 @@ internal fun VaultHomeScreen(
         snackBarHostState = snackBarHostState,
         onSignedOut = onSignedOut,
         onAddCard = onAddCardClick,
+        onOpenAssistant = onAssistantClick,
         onRefreshBalances = balances::refresh,
     )
 
@@ -310,6 +314,16 @@ internal fun VaultHomeScreen(
                     onClick = { viewModel.onIntent(VaultHomeIntent.SignOut) },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                // The app's logo sits at the bottom of the drawer.
+                Spacer(Modifier.weight(1f))
+                Image(
+                    painter = painterResource(Res.drawable.cyvault_logo),
+                    contentDescription = stringResource(Res.string.vault_home_logo_description),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 24.dp)
+                        .size(56.dp),
+                )
             }
         },
     ) {
@@ -354,12 +368,15 @@ internal fun VaultHomeScreen(
                         }
                     },
                     actions = {
-                        Image(
-                            painter = painterResource(Res.drawable.cyvault_logo),
-                            contentDescription = stringResource(Res.string.vault_home_logo_description),
-                            modifier = Modifier
-                                .size(42.dp),
-                        )
+                        IconButton(
+                            onClick = { viewModel.onIntent(VaultHomeIntent.OpenAssistant) },
+                            modifier = Modifier.testTag(VaultHomeTags.ASSISTANT_BUTTON),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = stringResource(Res.string.vault_home_assistant_description),
+                            )
+                        }
                     },
                 )
             },

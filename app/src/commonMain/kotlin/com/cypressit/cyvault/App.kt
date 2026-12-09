@@ -6,8 +6,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.cypressit.cyvault.feature.vault.AddCardScreen
+import com.cypressit.cyvault.feature.vault.AssistantScreen
 import com.cypressit.cyvault.feature.vault.VaultHomeScreen
 import com.cypressit.cyvault.navigation.AddCardRoute
+import com.cypressit.cyvault.navigation.AssistantRoute
 import com.cypressit.cyvault.navigation.AuthGraphRoute
 import com.cypressit.cyvault.navigation.VaultHomeRoute
 import com.cypressit.cyvault.navigation.authGraph
@@ -35,8 +37,13 @@ fun App() {
             composable<VaultHomeRoute> {
                 VaultHomeScreen(
                     onAddCardClick = { navController.navigate(AddCardRoute) },
+                    onAssistantClick = { navController.navigate(AssistantRoute) },
                     onSignedOut = { navController.navigateClearingBackStack(AuthGraphRoute) },
                 )
+            }
+
+            composable<AssistantRoute> {
+                AssistantScreen(onBack = { navController.popBackStack() })
             }
 
             composable<AddCardRoute> {

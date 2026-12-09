@@ -1,6 +1,7 @@
 package com.cypressit.cyvault.testtags
 
 object VaultHomeTags {
+    const val ASSISTANT_BUTTON = "vault_home_assistant_button"
     const val MENU_BUTTON = "vault_home_menu_button"
     const val DRAWER_CARDS_ITEM = "vault_home_drawer_cards_item"
     const val ADD_ITEM_BUTTON = "vault_home_add_item_button"

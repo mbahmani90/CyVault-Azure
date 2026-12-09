@@ -20,6 +20,7 @@ sealed interface VaultHomeEffect {
     data object SampleBalancesNeedACard : VaultHomeEffect
     data object NavigateToLogin : VaultHomeEffect
     data object NavigateToAddCard : VaultHomeEffect
+    data object NavigateToAssistant : VaultHomeEffect
     data object OpenDrawer : VaultHomeEffect
     data object CloseDrawer : VaultHomeEffect
 }
