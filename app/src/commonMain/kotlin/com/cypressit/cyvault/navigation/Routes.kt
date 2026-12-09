@@ -31,4 +31,7 @@ data class MfaCodeRoute(val sentTo: String, val codeLength: Int)
 data object VaultHomeRoute
 
 @Serializable
+data object AssistantRoute
+
+@Serializable
 data object AddCardRoute

@@ -3,6 +3,7 @@ package com.cypressit.cyvault.feature.vault
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.cypressit.cyvault.feature.vault.addcard.presentation.ui.AddCardRoute
+import com.cypressit.cyvault.feature.vault.assistant.presentation.ui.AssistantRoute
 import com.cypressit.cyvault.feature.vault.di.UserSession
 import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinViewModel
@@ -14,21 +15,34 @@ import com.cypressit.cyvault.feature.vault.home.presentation.ui.VaultHomeScreen 
  * from the user's session scope, which sign-out closes.
  */
 
-/** The vault's home: card list, drawer with sign-out, and an add-card button. */
+/** The vault's home: card list, drawer with sign-out, and buttons for add-card and the assistant. */
 @Composable
 fun VaultHomeScreen(
     onAddCardClick: () -> Unit,
+    onAssistantClick: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val koin = getKoin()
     val session = remember(koin) { UserSession.scope(koin) }
     VaultHomeContent(
         onAddCardClick = onAddCardClick,
+        onAssistantClick = onAssistantClick,
         onSignedOut = {
             // Leave the vault first, then drop the user's data with their session.
             onSignedOut()
             UserSession.close(koin)
         },
+        viewModel = koinViewModel(scope = session),
+    )
+}
+
+/** The AI assistant: questions about the user's own balances, answered as a conversation; it has its own back arrow. */
+@Composable
+fun AssistantScreen(onBack: () -> Unit) {
+    val koin = getKoin()
+    val session = remember(koin) { UserSession.scope(koin) }
+    AssistantRoute(
+        onNavigateBack = onBack,
         viewModel = koinViewModel(scope = session),
     )
 }

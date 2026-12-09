@@ -86,4 +86,13 @@ class VaultHomeViewModelAddCardTest {
         assertEquals(VaultHomeEffect.CloseDrawer, viewModel.effect.first())
         assertEquals(VaultHomeEffect.NavigateToAddCard, viewModel.effect.first())
     }
+
+    @Test
+    fun assistantButton_opensTheAssistant() = runTest(dispatcher) {
+        val viewModel = viewModel().also { advanceUntilIdle() }
+
+        viewModel.onIntent(VaultHomeIntent.OpenAssistant)
+
+        assertEquals(VaultHomeEffect.NavigateToAssistant, viewModel.effect.first())
+    }
 }

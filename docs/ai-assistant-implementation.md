@@ -17,7 +17,8 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
 7. **Call the model**: the Function sends the question to the model and returns its answer. ✅
 8. **Tools and the agent loop**: `search_balances` (semantic search with the `oid` filter) and
    `sum_balances` (code adds up the balances the model kept). ✅
-9. **App screen**: ask a question from the app and show the answer.
+9. **App screen**: ask a question from the app and show the answer; opened from an assistant
+   button in the home screen's top bar. ✅
 
 ## Step 1: Function stub
 
@@ -63,6 +64,13 @@ call the model yet. The role is step 3.
 `azd deploy`. Check the azd tenant (`ENTRA_*` values) first.
 
 **Checked:** the Bicep compiles (`az bicep build`). Not provisioned yet.
+
+**Changed later:** the subscription has no `GlobalStandard` quota for `gpt-5.4-mini` (0 in every
+region) and none at all in North Europe, and the quota request was declined. Sweden Central has
+`DataZoneStandard` quota for both models, so Foundry moved there as `ai-cyvault-swc-<token>`, with
+both deployments on `DataZoneStandard` (processed only in the EU data zone). Everything else stays
+in North Europe. Creating the new resource is still blocked by Azure's anti-abuse check (error
+715-123420); a support ticket is open.
 
 ## Step 3: Role on the Foundry resource
 
@@ -243,3 +251,28 @@ can try again. A search service failure returns `502`, like a model failure.
 
 **Checked:** the project builds. Not run against Azure: the resources aren't provisioned yet,
 and the similarity threshold needs real data to tune.
+
+## Step 9: App screen
+
+**What:** an **Assistant** screen in the app, opened from a sparkle button in the home screen's
+top bar, where the app's logo used to be. The logo moved to the bottom of the drawer. The
+assistant screen has its own back arrow, like Cards.
+
+**The screen** (`feature/vault`, package `assistant`, the usual layers):
+- `AssistantApiService`: `POST /me/assistant` with a `Balance.ReadWrite` token and a 2-minute
+  timeout (the agent loop may call the model several times). `503` → busy, `504` → timed out.
+- `AssistantViewModel`: the conversation on screen. A question shows at once with a
+  "Thinking…" bubble; on an error it leaves the list, goes back to the field, and a snackbar says
+  why. Questions are capped at the API's 1000 characters.
+- `AssistantScreen`: suggested questions when empty; user bubbles on the right in the brand
+  color, answers on the left; the question field stays above the keyboard.
+- Each question is sent on its own: the API doesn't see the earlier ones. The conversation ends
+  with the user's session.
+- The home button goes through the ViewModel (`OpenAssistant` → `NavigateToAssistant`), and the
+  app's NavHost opens the new `AssistantRoute`.
+- The shared HTTP client now installs `HttpTimeout` (no limits of its own) so a request can ask
+  for a longer timeout.
+
+**Checked:** unit tests for the API service, use case and ViewModels; the Android app builds;
+ktlint and Android lint pass. Not run against Azure: until Foundry is provisioned, the API
+answers `503` and the screen says the assistant can't answer right now.

@@ -18,6 +18,9 @@ sealed interface VaultHomeIntent {
     /** The drawer's "Add card" item: opens the add-card screen. */
     data object AddCardFromDrawer : VaultHomeIntent
 
+    /** The assistant button in the top bar: opens the AI assistant. */
+    data object OpenAssistant : VaultHomeIntent
+
     /** The transfer button next to Add on the total balance card: opens the transfer dialog. */
     data object TransferClicked : VaultHomeIntent
     data object TransferDismissed : VaultHomeIntent
