@@ -1,6 +1,7 @@
 package com.cypressit.cyvault
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -42,8 +43,14 @@ fun App() {
                 )
             }
 
-            composable<AssistantRoute> {
-                AssistantScreen(onBack = { navController.popBackStack() })
+            composable<AssistantRoute> { entry ->
+                // The conversation lives with the home entry, so going back and reopening the
+                // assistant keeps it; sign-out clears the home entry and the conversation with it.
+                val homeEntry = remember(entry) { navController.getBackStackEntry<VaultHomeRoute>() }
+                AssistantScreen(
+                    onBack = { navController.popBackStack() },
+                    viewModelStoreOwner = homeEntry,
+                )
             }
 
             composable<AddCardRoute> {
