@@ -1,7 +1,6 @@
 package com.cypressit.cyvault.feature.vault.assistant.presentation.mapper
 
-/** An answer without its Markdown marks, and the parts of it that were bold. */
-data class StyledAnswer(val text: String, val bold: List<IntRange>)
+import com.cypressit.cyvault.feature.vault.assistant.presentation.model.StyledAnswer
 
 /**
  * The bit of Markdown the model still writes in short answers: **bold** (and __bold__), `code`,
