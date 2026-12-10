@@ -5,7 +5,8 @@ azure-backend/tests/CyVault.Api.Evals), asks a judge model and, once Foundry is 
 safety service to grade each answer, then fails when a case misses the bar.
 
     pip install -r evals/requirements.txt
-    python evals/score.py [--out evals/out] [--no-gate]
+    python evals/score.py [--out evals/out] [--no-gate] [--set golden|safety]
+    python evals/score.py --summarize [--out evals/out]   merge the sets' grades into one report
 
 Judge model, from the environment (the same switch as the C# runner):
     EVAL_FOUNDRY_ENDPOINT + EVAL_JUDGE_DEPLOYMENT   Foundry, signed in with DefaultAzureCredential
@@ -324,26 +325,61 @@ def report_markdown(scores: list[CaseScore], links: Mapping[str, str | None], no
     return "\n".join(lines) + "\n"
 
 
-def write_report(out: Path, scores: list[CaseScore], links: Mapping[str, str | None], notes: list[str]) -> str:
+def write_report(
+    out: Path, scores: list[CaseScore], links: Mapping[str, str | None], notes: list[str], summary: bool = True
+) -> str:
     markdown = report_markdown(scores, links, notes)
     (out / "report.md").write_text(markdown, encoding="utf-8")
     (out / "scores.json").write_text(
         json.dumps({"links": links, "notes": notes, "cases": [s.__dict__ for s in scores]}, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
-    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(summary, "a", encoding="utf-8") as f:
+    if summary and (step_summary := os.environ.get("GITHUB_STEP_SUMMARY")):
+        with open(step_summary, "a", encoding="utf-8") as f:
             f.write(markdown)
     return markdown
 
 
+def write_set_scores(out: Path, kind: str, scores: list[CaseScore], link: str | None, notes: list[str]) -> None:
+    """One set's grades, for --summarize to merge when each set is graded in its own CI job."""
+    (out / f"{kind}.scores.json").write_text(
+        json.dumps({"set": kind, "link": link, "notes": notes, "cases": [s.__dict__ for s in scores]}, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def load_set_scores(out: Path) -> tuple[list[CaseScore], dict[str, str | None], list[str]]:
+    """Every {set}.scores.json under out (any depth: CI downloads each set into its own folder)."""
+    scores: list[CaseScore] = []
+    links: dict[str, str | None] = {}
+    notes: list[str] = []
+    for path in sorted(out.rglob("*.scores.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        links[data["set"]] = data.get("link")
+        notes += [n for n in data.get("notes", []) if n not in notes]
+        scores += [CaseScore(**case) for case in data.get("cases", [])]
+    return scores, links, notes
+
+
 # ---------------------------------------------------------------- main
+
+SETS = (("golden", golden_row), ("safety", safety_row))
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, default=Path(__file__).parent / "out", help="the runner's results folder")
     parser.add_argument("--no-gate", action="store_true", help="report only; exit 0 even when cases fail")
+    parser.add_argument("--set", choices=[k for k, _ in SETS], help="grade only this set and write {set}.scores.json")
+    parser.add_argument("--summarize", action="store_true", help="grade nothing: merge every {set}.scores.json into one report")
     args = parser.parse_args(argv)
+
+    if args.summarize:
+        scores, links, notes = load_set_scores(args.out)
+        print(write_report(args.out, scores, links, notes))
+        if not scores:
+            return 2
+        return 0 if args.no_gate or all(s.passed for s in scores) else 1
 
     judge = judge_from_env()
     if judge is None:
@@ -354,15 +390,20 @@ def main(argv: list[str] | None = None) -> int:
     notes = [] if project else ["EVAL_FOUNDRY_PROJECT isn't set: Foundry's safety graders were skipped and nothing was uploaded."]
     scores: list[CaseScore] = []
     links: dict[str, str | None] = {}
-    for kind, to_row in (("golden", golden_row), ("safety", safety_row)):
+    for kind, to_row in SETS:
+        if args.set and kind != args.set:
+            continue
         results = load_results(args.out / f"{kind}.results.jsonl")
         if not results:
             notes.append(f"No {kind} results in {args.out}: run the C# runner first.")
             continue
         graded, links[kind] = run_graders(kind, [to_row(r) for r in results], judge, project, args.out)
-        scores += gate(kind, results, graded)
+        set_scores = gate(kind, results, graded)
+        write_set_scores(args.out, kind, set_scores, links[kind], notes)
+        scores += set_scores
 
-    print(write_report(args.out, scores, links, notes))
+    # Graded one set: the Report job writes the run's summary from every set's scores.
+    print(write_report(args.out, scores, links, notes, summary=not args.set))
     if not scores:
         return 2
     return 0 if args.no_gate or all(s.passed for s in scores) else 1
