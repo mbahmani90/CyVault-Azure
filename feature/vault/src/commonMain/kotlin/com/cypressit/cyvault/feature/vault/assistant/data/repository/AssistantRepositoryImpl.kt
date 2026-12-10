@@ -3,9 +3,12 @@ package com.cypressit.cyvault.feature.vault.assistant.data.repository
 import com.cypressit.cyvault.core.coroutines.runSuspendCatching
 import com.cypressit.cyvault.feature.vault.assistant.data.mapper.toAssistantRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.mapper.toDomain
+import com.cypressit.cyvault.feature.vault.assistant.data.mapper.toFeedbackRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.AssistantApiService
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswer
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRepository
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -23,4 +26,7 @@ class AssistantRepositoryImpl(
                 throw AssistantTimeoutException()
             }
         }
+
+    override suspend fun rate(answerId: String, rating: AnswerRating, sharedChat: SharedChat?): Result<Unit> =
+        runSuspendCatching { apiService.rate(rating.toFeedbackRequestDto(answerId, sharedChat)) }
 }

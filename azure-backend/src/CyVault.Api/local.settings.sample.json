@@ -23,11 +23,15 @@
         "PushTokenStorage__TableName": "pushtokens",
         "AssistantUsageStorage__ConnectionString": "UseDevelopmentStorage=true",
         "AssistantUsageStorage__TableName": "assistantusage",
+        "AssistantFeedbackStorage__ConnectionString": "UseDevelopmentStorage=true",
+        "AssistantFeedbackStorage__TableName": "assistantfeedback",
+        "AssistantFeedbackStorage__ContainerName": "assistantfeedback",
         "Assistant__Pricing__Currency": "USD",
         "Assistant__Pricing__InputPerMillion": "0.75",
         "Assistant__Pricing__CachedInputPerMillion": "0.075",
         "Assistant__Pricing__OutputPerMillion": "4.50",
         "CardEncryption__KeyId": "https://<key vault name>.vault.azure.net/keys/card-key",
+        "FeedbackEncryption__KeyId": "https://<key vault name>.vault.azure.net/keys/feedback-key",
         "Graph__ClientSecret": "<CyVault API client secret, only for POST /me/signout>"
     }
 }

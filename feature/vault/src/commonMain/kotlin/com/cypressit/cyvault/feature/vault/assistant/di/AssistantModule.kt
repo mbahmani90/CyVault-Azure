@@ -4,6 +4,7 @@ import com.cypressit.cyvault.feature.vault.assistant.data.remote.AssistantApiSer
 import com.cypressit.cyvault.feature.vault.assistant.data.repository.AssistantRepositoryImpl
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRepository
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
 import com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel.AssistantViewModel
 import com.cypressit.cyvault.feature.vault.di.UserSession
 import com.cypressit.cyvault.feature.vault.home.data.remote.CyVaultApiConfig
@@ -19,6 +20,7 @@ internal val assistantModule = module {
     scope(UserSession.qualifier) {
         factory<AssistantRepository> { AssistantRepositoryImpl(get()) }
         factory { AskAssistantUseCase(get()) }
+        factory { RateAnswerUseCase(get()) }
         viewModelOf(::AssistantViewModel)
     }
 }

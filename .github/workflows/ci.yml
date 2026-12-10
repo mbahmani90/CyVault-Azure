@@ -274,7 +274,7 @@ jobs:
           path: ${{ runner.temp }}/backend-unit-tests/
           retention-days: 7
 
-  # The data layer on Azurite (local Table Storage), run as a service container: no secrets.
+  # The data layer on Azurite (local Table and Blob Storage), run as a service container: no secrets.
   backend-integration-tests:
     name: Backend integration tests
     needs: backend-build
@@ -283,7 +283,7 @@ jobs:
     services:
       azurite:
         image: mcr.microsoft.com/azure-storage/azurite
-        ports: ["10002:10002"]
+        ports: ["10000:10000", "10002:10002"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6

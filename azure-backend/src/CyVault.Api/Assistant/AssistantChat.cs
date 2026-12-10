@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using OpenAI.Chat;
 
@@ -16,6 +18,14 @@ public sealed class AssistantChat(
     /// <summary>Most model calls for one question; the last one must answer, with no more tools.</summary>
     public const int MaxRounds = 5;
 
+    /// <summary>
+    /// The version of what we write for the model: <see cref="Instructions"/> and the tool
+    /// definitions in <see cref="AssistantTools.All"/>. Saved with every answer, so feedback and
+    /// costs can be compared per version. Bump it whenever either changes; a test checks
+    /// <see cref="PromptFingerprint"/> to catch a change without a bump.
+    /// </summary>
+    public const string PromptVersion = "v2";
+
     // The model's standing instructions, sent before every question.
     private const string Instructions =
         """
@@ -27,15 +37,36 @@ public sealed class AssistantChat(
         as the earlier question with the new detail.
 
         To answer about the user's money:
-        1. Call search_balances. For a topic (e.g. "car", "fruit", "house"), give a few words as text and
-           search again with other words if needed. For everything of a kind in a period (all spending,
-           all income), give no text, only the dates and the types. Always give the dates when the
-           question names a period; for one day, from and to are the same date.
-        2. Read the matches and keep only the ones that really fit the question.
+        1. Call search_balances. For a topic (e.g. "car", "fruit", "house"), first think of the words its
+           spending would show up as in a balance: the things bought and the kinds of places they're
+           bought from. Give the topic and those words together as texts; search again with other words
+           if needed. For everything of a kind in a period (all spending, all income), give no texts,
+           only the dates and the types. Always give the dates when the question names a period; for
+           one day, from and to are the same date.
+        2. Read every match and keep only the ones that are really about the topic. Search returns the
+           closest balances even when none fit, so drop matches that only look or sound alike.
         3. Call sum_balances with the ids you kept, and answer from its totals. Never add numbers yourself.
         Amounts are positive: Purchase and Transfer are money out (spending), Income and Receive are
         money in. If nothing fits, say so. Don't guess numbers.
         """;
+
+    /// <summary>
+    /// A SHA-256 of the instructions and every tool's name, description and parameters: it changes
+    /// exactly when <see cref="PromptVersion"/> should.
+    /// </summary>
+    public static string PromptFingerprint()
+    {
+        var text = new StringBuilder(Instructions);
+        foreach (var tool in AssistantTools.All)
+        {
+            text.Append('\n').Append(tool.FunctionName)
+                .Append('\n').Append(tool.FunctionDescription)
+                .Append('\n').Append(tool.FunctionParameters);
+        }
+        // Line endings depend on the checkout, not on what the model sees as meaning.
+        var normalized = text.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+    }
 
     /// <summary>False where no model is configured, as in local runs against Azurite.</summary>
     public bool IsConfigured => client is not null;

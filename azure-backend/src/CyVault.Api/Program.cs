@@ -14,6 +14,7 @@ using CyVault.Api.Balance.Domain.UseCases;
 using CyVault.Api.Card.Data;
 using CyVault.Api.Card.Domain;
 using CyVault.Api.Card.Domain.UseCases;
+using CyVault.Api.Crypto;
 using CyVault.Api.Device;
 using CyVault.Api.Push;
 using CyVault.Api.Session;
@@ -72,6 +73,15 @@ builder.Services.AddSingleton(sp => new AssistantChat(
 builder.Services.AddSingleton(_ => AssistantPricing.From(builder.Configuration.GetSection("Assistant:Pricing")));
 builder.Services.AddSingleton(_ => CreateAssistantUsageTable(builder.Configuration.GetSection("AssistantUsageStorage")));
 builder.Services.AddSingleton<AssistantUsageLog>();
+builder.Services.AddSingleton(_ => CreateAssistantFeedbackTable(builder.Configuration.GetSection("AssistantFeedbackStorage")));
+builder.Services.AddSingleton(_ => CreateAssistantFeedbackContainer(builder.Configuration.GetSection("AssistantFeedbackStorage")));
+builder.Services.AddSingleton(sp => new AssistantFeedbackStore(
+    sp.GetRequiredService<AssistantUsageTable>(),
+    sp.GetRequiredService<AssistantFeedbackTable>(),
+    sp.GetRequiredService<AssistantFeedbackContainer>(),
+    CreateEnvelopeEncryption(builder.Configuration.GetSection("FeedbackEncryption"), "feedback-key"),
+    sp.GetRequiredService<TimeProvider>(),
+    sp.GetRequiredService<ILogger<AssistantFeedbackStore>>()));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => CreateBalanceIndex(
     builder.Configuration.GetSection("Search"),
@@ -335,6 +345,53 @@ static AssistantUsageTable CreateAssistantUsageTable(IConfigurationSection confi
     var serviceUri = config["TableServiceUri"]
         ?? throw new InvalidOperationException("Set AssistantUsageStorage:TableServiceUri or AssistantUsageStorage:ConnectionString.");
     return new AssistantUsageTable(new TableClient(new Uri(serviceUri), tableName, new DefaultAzureCredential()));
+}
+
+static AssistantFeedbackTable CreateAssistantFeedbackTable(IConfigurationSection config)
+{
+    var tableName = config["TableName"] ?? "assistantfeedback";
+
+    // Local development against Azurite. In Azure the Managed Identity is used, and Bicep
+    // creates the table.
+    var connectionString = config["ConnectionString"];
+    if (!string.IsNullOrEmpty(connectionString))
+    {
+        var local = new TableClient(connectionString, tableName);
+        local.CreateIfNotExists();
+        return new AssistantFeedbackTable(local);
+    }
+
+    var serviceUri = config["TableServiceUri"]
+        ?? throw new InvalidOperationException("Set AssistantFeedbackStorage:TableServiceUri or AssistantFeedbackStorage:ConnectionString.");
+    return new AssistantFeedbackTable(new TableClient(new Uri(serviceUri), tableName, new DefaultAzureCredential()));
+}
+
+static AssistantFeedbackContainer CreateAssistantFeedbackContainer(IConfigurationSection config)
+{
+    var containerName = config["ContainerName"] ?? "assistantfeedback";
+
+    // Local development against Azurite. In Azure the Managed Identity is used, and Bicep creates
+    // the container and its 90-day delete rule.
+    var connectionString = config["ConnectionString"];
+    if (!string.IsNullOrEmpty(connectionString))
+    {
+        var local = new BlobContainerClient(connectionString, containerName);
+        local.CreateIfNotExists();
+        return new AssistantFeedbackContainer(local);
+    }
+
+    var serviceUri = config["BlobServiceUri"]
+        ?? throw new InvalidOperationException("Set AssistantFeedbackStorage:BlobServiceUri or AssistantFeedbackStorage:ConnectionString.");
+    return new AssistantFeedbackContainer(
+        new BlobServiceClient(new Uri(serviceUri), new DefaultAzureCredential()).GetBlobContainerClient(containerName));
+}
+
+// The Managed Identity in Azure; locally, the developer's `az login`, which Bicep gives the same
+// role on the vault. There's no local Key Vault emulator, so local runs use the real vault.
+static KeyVaultEnvelopeEncryption CreateEnvelopeEncryption(IConfigurationSection config, string keyName)
+{
+    var keyId = config["KeyId"] ?? throw new InvalidOperationException($"Set {config.Path}:KeyId to {keyName}'s URI.");
+    return new KeyVaultEnvelopeEncryption(new Uri(keyId), new DefaultAzureCredential());
 }
 
 // The Managed Identity in Azure; locally, the developer's `az login`, which Bicep gives the same

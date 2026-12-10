@@ -22,23 +22,31 @@ public sealed class AssistantTools(ISemanticBalanceSearch index, IBalanceReposit
 {
     public const int MaxIdsToSum = 500;
 
+    /// <summary>Most texts one search_balances call may search for.</summary>
+    public const int MaxTexts = 8;
+
     private static readonly string[] KnownTypes =
         [BalanceTypes.Purchase, BalanceTypes.Transfer, BalanceTypes.Income, BalanceTypes.Receive];
 
     public static readonly ChatTool SearchBalances = ChatTool.CreateFunctionTool(
         functionName: "search_balances",
         functionDescription:
-            "Finds the user's balances (purchases, income, transfers, receives). With a text, those whose name " +
-            "or description is close in meaning to it, e.g. 'car', 'fruit', 'rent', most similar first; words " +
-            "don't have to match: 'fruit' finds 'banana'. Without a text, all of them, newest first: use that " +
-            "for all spending or all income in a period. Narrow by dates and types. Returns up to 100 matches; " +
-            "with a text some may not fit, so check them.",
+            "Finds the user's balances (purchases, income, transfers, receives). With texts, those whose name " +
+            "or description is close in meaning to any of them, e.g. 'car', 'fruit', 'rent', most similar " +
+            "first; words don't have to match: 'fruit' finds 'banana'. Each text is searched on its own and " +
+            "the results merged, each balance once. Without texts, all of them, newest first: use that for " +
+            "all spending or all income in a period. Narrow by dates and types. Returns up to 100 matches; " +
+            "with texts some may not fit, so check them.",
         functionParameters: BinaryData.FromString(
             """
             {
               "type": "object",
               "properties": {
-                "text": { "type": "string", "description": "What to look for, a few words. Leave out to get every balance that fits the other filters." },
+                "texts": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "What to look for: up to 8 texts of a word or two, each searched on its own. Leave out to get every balance that fits the other filters."
+                },
                 "from": { "type": "string", "description": "Only balances on or after this date, YYYY-MM-DD." },
                 "to": { "type": "string", "description": "Only balances on or before this date, YYYY-MM-DD. For one day, the same as from." },
                 "types": {
@@ -93,7 +101,8 @@ public sealed class AssistantTools(ISemanticBalanceSearch index, IBalanceReposit
 
     private async Task<object> SearchAsync(string oid, JsonElement arguments, CancellationToken cancellationToken)
     {
-        var text = arguments.TryGetProperty("text", out var textValue) ? textValue.GetString()?.Trim() : null;
+        var texts = TextsArgument(arguments);
+        if (texts.Count > MaxTexts) return new { error = $"At most {MaxTexts} texts at a time." };
         var from = DateArgument(arguments, "from");
         var to = DateArgument(arguments, "to")?.AddDays(1).AddTicks(-1);
         if (from > to) return new { error = "from must be on or before to." };
@@ -107,7 +116,7 @@ public sealed class AssistantTools(ISemanticBalanceSearch index, IBalanceReposit
                 return new { error = $"Unknown types: {string.Join(", ", unknown)}. Use {string.Join(", ", KnownTypes)}." };
         }
 
-        var matches = await index.SearchAsync(oid, string.IsNullOrEmpty(text) ? null : text, from, to, types, cancellationToken);
+        var matches = await index.SearchAsync(oid, texts, from, to, types, cancellationToken);
         return new
         {
             count = matches.Count,
@@ -155,6 +164,19 @@ public sealed class AssistantTools(ISemanticBalanceSearch index, IBalanceReposit
             .ToList();
         var notFound = rows.Where(r => r.row is null).Select(r => r.id).ToList();
         return new { totals, notFound };
+    }
+
+    // "texts", trimmed, blanks and repeats dropped. A lone "text", as older prompts sent, counts as one.
+    private static List<string> TextsArgument(JsonElement arguments)
+    {
+        IEnumerable<string?> raw =
+            arguments.TryGetProperty("texts", out var many) && many.ValueKind == JsonValueKind.Array
+                ? many.EnumerateArray().Select(t => t.ValueKind == JsonValueKind.String ? t.GetString() : null)
+                : arguments.TryGetProperty("text", out var one) && one.ValueKind == JsonValueKind.String
+                    ? [one.GetString()]
+                    : [];
+        return raw.Select(t => t?.Trim()).OfType<string>().Where(t => t.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static DateTimeOffset? DateArgument(JsonElement arguments, string name) =>

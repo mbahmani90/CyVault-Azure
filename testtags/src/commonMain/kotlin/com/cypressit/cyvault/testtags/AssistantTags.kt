@@ -9,4 +9,9 @@ object AssistantTags {
     const val SUGGESTION = "assistant_suggestion"
     const val QUESTION_FIELD = "assistant_question_field"
     const val SEND_BUTTON = "assistant_send_button"
+    const val LIKE_BUTTON = "assistant_like_button"
+    const val DISLIKE_BUTTON = "assistant_dislike_button"
+    const val SHARE_DIALOG = "assistant_share_dialog"
+    const val SHARE_CONFIRM = "assistant_share_confirm"
+    const val SHARE_DECLINE = "assistant_share_decline"
 }

@@ -11,8 +11,14 @@ data class ChatMessageUi(
     val bold: List<IntRange> = emptyList(),
     /** Under an answer: its tokens and cost. Null for questions, and for answers without usage. */
     val usage: UsageUi? = null,
+    /** True for an answer the API kept an id for: it shows the like and dislike buttons. */
+    val canRate: Boolean = false,
+    /** The user's verdict on this answer, if any. */
+    val rating: RatingUi? = null,
 ) {
     enum class Author { User, Assistant }
+
+    enum class RatingUi { Liked, Disliked }
 
     /** Ready to show: [tokens] such as "1,240" and [cost] such as "$0.0011". */
     data class UsageUi(val tokens: String, val cost: String)

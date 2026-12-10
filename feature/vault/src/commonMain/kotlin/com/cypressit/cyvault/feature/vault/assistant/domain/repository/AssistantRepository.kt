@@ -1,7 +1,9 @@
 package com.cypressit.cyvault.feature.vault.assistant.domain.repository
 
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswer
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
 
 /** Questions to the AI assistant about the user's own money. */
 interface AssistantRepository {
@@ -10,6 +12,12 @@ interface AssistantRepository {
      * [AssistantTimeoutException] when it can't answer now; asking again later may work.
      */
     suspend fun ask(question: String, history: List<AssistantTurn>): Result<AssistantAnswer>
+
+    /**
+     * Saves the user's [rating] of the answer [answerId]; a later rating replaces it. With a dislike,
+     * [sharedChat] is the chat the user agreed to share, or null.
+     */
+    suspend fun rate(answerId: String, rating: AnswerRating, sharedChat: SharedChat?): Result<Unit>
 }
 
 /** The assistant is busy or not available in this environment. */

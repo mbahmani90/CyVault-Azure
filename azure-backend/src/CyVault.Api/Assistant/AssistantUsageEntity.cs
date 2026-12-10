@@ -5,8 +5,8 @@ namespace CyVault.Api.Assistant;
 
 /// <summary>
 /// One row of the assistant usage table: the tokens and cost of one answer. PartitionKey is the
-/// user's oid; RowKey starts with the time counted backwards, so a user's newest answers come first.
-/// The question and answer aren't stored: they are about the user's money.
+/// user's oid; RowKey, the answer's id, starts with the time counted backwards, so a user's newest
+/// answers come first. The question and answer aren't stored: they are about the user's money.
 /// </summary>
 public sealed class AssistantUsageEntity : ITableEntity
 {
@@ -19,6 +19,9 @@ public sealed class AssistantUsageEntity : ITableEntity
 
     /// <summary>The model the API said it ran, such as "gpt-5.4-mini-2026-03-17".</summary>
     public string Model { get; set; } = "";
+
+    /// <summary>The <see cref="AssistantChat.PromptVersion"/> that answered, such as "v1".</summary>
+    public string PromptVersion { get; set; } = "";
 
     public int ModelCalls { get; set; }
     public int InputTokens { get; set; }

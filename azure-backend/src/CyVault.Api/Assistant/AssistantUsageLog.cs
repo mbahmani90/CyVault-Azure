@@ -7,21 +7,24 @@ namespace CyVault.Api.Assistant;
 public sealed class AssistantUsageLog(AssistantUsageTable table, ILogger<AssistantUsageLog> logger)
 {
     /// <summary>
-    /// Saves the row. A failed save is logged, not thrown: the user already has their answer, and
-    /// the tokens are also in the logs.
+    /// Saves the row and returns the answer's id (its RowKey), or null when the save failed. A failed
+    /// save is logged, not thrown: the user already has their answer, and the tokens are also in the
+    /// logs; only rating that answer won't work.
     /// </summary>
-    public async Task SaveAsync(
-        string oid, DateTimeOffset answeredAt, AssistantUsage usage, decimal cost, string currency,
+    public async Task<string?> SaveAsync(
+        string oid, DateTimeOffset answeredAt, AssistantUsage usage, string promptVersion, decimal cost, string currency,
         CancellationToken cancellationToken)
     {
+        var row = AssistantUsageMapper.ToEntity(oid, answeredAt, usage, promptVersion, cost, currency);
         try
         {
-            await table.Client.AddEntityAsync(
-                AssistantUsageMapper.ToEntity(oid, answeredAt, usage, cost, currency), cancellationToken);
+            await table.Client.AddEntityAsync(row, cancellationToken);
+            return row.RowKey;
         }
         catch (RequestFailedException e)
         {
             logger.LogError(e, "Couldn't save the assistant usage ({Tokens} tokens) for {ObjectId}", usage.TotalTokens, oid);
+            return null;
         }
     }
 }

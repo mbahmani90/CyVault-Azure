@@ -3,6 +3,7 @@ package com.cypressit.cyvault.feature.vault.assistant.domain.usecase
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswer
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantQuestion
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.forApi
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRepository
 
 class AskAssistantUseCase(private val repository: AssistantRepository) {
@@ -17,8 +18,6 @@ class AskAssistantUseCase(private val repository: AssistantRepository) {
                 IllegalArgumentException("The question must be 1-${AssistantQuestion.MAX_LENGTH} characters."),
             )
         }
-        val recent = history.takeLast(AssistantQuestion.MAX_HISTORY_TURNS)
-            .map { it.copy(answer = it.answer.take(AssistantQuestion.MAX_ANSWER_LENGTH)) }
-        return repository.ask(trimmed, recent)
+        return repository.ask(trimmed, history.forApi())
     }
 }

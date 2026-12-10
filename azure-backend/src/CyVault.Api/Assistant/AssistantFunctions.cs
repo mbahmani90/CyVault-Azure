@@ -74,17 +74,18 @@ public sealed class AssistantFunctions(
         {
             var reply = await chat.AskAsync(caller.ObjectId!, question, turns, cancellationToken);
             var cost = pricing.CostOf(reply.Usage);
-            await usageLog.SaveAsync(
-                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, cost, pricing.Currency, cancellationToken);
+            var answerId = await usageLog.SaveAsync(
+                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, AssistantChat.PromptVersion, cost, pricing.Currency,
+                cancellationToken);
             // One line per answer with every number as its own field: the assistant workbook in
             // Application Insights charts these (infra/workbooks/assistant.workbook.json).
             logger.LogInformation(
-                "Assistant usage for {ObjectId}: {Model}, {ModelCalls} model calls, {InputTokens} input " +
-                "({CachedInputTokens} cached) and {OutputTokens} output tokens, cost {Cost} {Currency}",
-                caller.ObjectId, reply.Usage.Model, reply.Usage.ModelCalls, reply.Usage.InputTokens,
+                "Assistant usage for {ObjectId}: {Model}, prompt {PromptVersion}, {ModelCalls} model calls, " +
+                "{InputTokens} input ({CachedInputTokens} cached) and {OutputTokens} output tokens, cost {Cost} {Currency}",
+                caller.ObjectId, reply.Usage.Model, AssistantChat.PromptVersion, reply.Usage.ModelCalls, reply.Usage.InputTokens,
                 reply.Usage.CachedInputTokens, reply.Usage.OutputTokens, cost, pricing.Currency);
             return new OkObjectResult(new AssistantResponse(
-                reply.Answer, AssistantUsageMapper.ToResponse(reply.Usage, cost, pricing.Currency)));
+                reply.Answer, answerId, AssistantUsageMapper.ToResponse(reply.Usage, cost, pricing.Currency)));
         }
         // Still busy after the SDK's own retries: the user can ask again shortly.
         catch (ClientResultException e) when (e.Status == StatusCodes.Status429TooManyRequests)
@@ -126,8 +127,11 @@ public sealed record AssistantRequest(string? Question, IReadOnlyList<AssistantT
 /// <summary>One earlier question and the answer it got.</summary>
 public sealed record AssistantTurn(string? Question, string? Answer);
 
-/// <summary>What the API returns: the assistant's answer and what it used.</summary>
-public sealed record AssistantResponse(string Answer, AssistantUsageResponse Usage);
+/// <summary>
+/// What the API returns: the assistant's answer, its id for rating it (null when its usage row
+/// couldn't be saved), and what it used.
+/// </summary>
+public sealed record AssistantResponse(string Answer, string? AnswerId, AssistantUsageResponse Usage);
 
 /// <summary>The tokens one answer used and what they cost. Cached input tokens are part of the input tokens.</summary>
 public sealed record AssistantUsageResponse(

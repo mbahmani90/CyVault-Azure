@@ -1,6 +1,7 @@
 package com.cypressit.cyvault.feature.vault.assistant.data.remote
 
 import com.cypressit.cyvault.auth.AuthClient
+import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantFeedbackRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantResponseDto
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
@@ -30,6 +31,8 @@ class AssistantApiService(
 
     private val assistantUrl = "${config.baseUrl}/me/assistant"
 
+    private val feedbackUrl = "${config.baseUrl}/me/assistant/feedback"
+
     /** The assistant reads the user's balances, so it needs the balance scope. */
     private val balanceScope = "${config.appIdUri}/Balance.ReadWrite"
 
@@ -48,6 +51,16 @@ class AssistantApiService(
                 socketTimeoutMillis = REQUEST_TIMEOUT_MILLIS
             }
         }.requireSuccess().body()
+
+    /** Saves the user's like or dislike of an answer, and with a dislike maybe the shared chat. */
+    suspend fun rate(request: AssistantFeedbackRequestDto) {
+        val response = client.post(feedbackUrl) {
+            bearerAuth(authClient.accessToken(listOf(balanceScope)))
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+        if (!response.status.isSuccess()) throw Exception("Assistant feedback failed (${response.status.value})")
+    }
 
     private fun HttpResponse.requireSuccess(): HttpResponse {
         if (status == HttpStatusCode.ServiceUnavailable) throw AssistantBusyException()

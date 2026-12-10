@@ -21,6 +21,8 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
    button in the home screen's top bar. ✅
 10. **Token usage and cost**: every answer saves its tokens and cost to the `assistantusage`
     table and shows them under the answer. ✅
+11. **Feedback and prompt version**: like or dislike each answer; with a dislike, the user may
+    share the chat for evals. Every answer records the prompt version that produced it. ✅
 
 ## Step 1: Function stub
 
@@ -301,6 +303,41 @@ answers `503` and the screen says the assistant can't answer right now.
 
 **Prices change:** update `assistantPricing` in `resources.bicep` and provision. On Foundry, use
 its own prices; with provisioned throughput the cost per answer is only an estimate.
+
+## Step 11: Feedback and prompt version
+
+**What:** the user can like or dislike each answer, and every answer records which prompt version
+gave it, so feedback can be compared per version. Diagram:
+[assistant-feedback-flow.svg](assistant-feedback-flow.svg).
+
+- **Prompt version:** `AssistantChat.PromptVersion` (`v1`) covers what we write for the model: the
+  instructions and the tool definitions. User questions aren't versioned. Bump it whenever either
+  changes: a test pins `PromptFingerprint()` (a SHA-256 of both) next to the version and fails
+  until you update the two together.
+- `PostAssistant` saves `PromptVersion` in the `assistantusage` row and returns that row's
+  `RowKey` as `answerId` (null if the row couldn't be saved; then the answer can't be rated).
+- **`POST /api/me/assistant/feedback`** `{ answerId, rating: "up" | "down", sharedChat? }`, with a
+  `Balance.ReadWrite` token. `404` when the answer isn't the caller's. `sharedChat`
+  `{ question, answer, history }` is allowed only with `"down"`.
+- **Table** `assistantfeedback`: `PartitionKey` = `oid`, `RowKey` = `answerId` (an upsert, so a
+  second tap replaces the first), with `Rating`, `RatedAt`, `AnsweredAt`, `Model`, `PromptVersion`
+  and `Shared`.
+- **Shared chats (option 2):** the app sends the history it sent with that question, the question
+  and the answer; no tool calls. They're stored in the `assistantfeedback` container at
+  `{oid}/{answerId}.json`, envelope-encrypted with `feedback-key` in Key Vault, and a lifecycle
+  rule deletes them after 90 days. A later like, or a dislike without sharing, deletes the chat.
+- **Workbook:** a "Likes and dislikes per prompt version" table, from the feedback log lines.
+- **App:** like and dislike buttons under each answer that has an `answerId`. Dislike opens
+  "Share this chat?"; the rating is saved after the user answers, and goes back if saving fails.
+
+**Prompt v2:** "car in October" counted a cafe and missed fuel. Now the model works out, without
+example words, what a topic's spending looks like on a balance and sends them together as
+`search_balances` `texts` (up to 8). The backend embeds them in one call, runs one vector query per
+text, keeps matches at or above `MinSimilarity` and merges them (each balance once, at its best
+similarity). The model is also told to drop matches that only look or sound alike.
+
+**Read a shared chat:** `AssistantFeedbackStore.ReadSharedChatAsync(oid, answerId)` decrypts it.
+The developer has Blob Data Contributor on the container and Crypto User on the vault for this.
 
 ## Stopgap: the OpenAI API while Foundry is blocked
 
