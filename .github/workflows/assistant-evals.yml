@@ -118,7 +118,7 @@ jobs:
 
       # Writes evals/out/<set>.results.jsonl. A failed case fails this step, but grading still runs:
       # the scorer repeats the exact checks' verdict and the Report job is the one that fails the run.
-      - name: Ask the assistant every ${{ matrix.set }} case
+      - name: Ask the assistant every ${{ matrix.set }} case and apply the plain rules
         continue-on-error: true
         env:
           CLASS: ${{ matrix.set == 'golden' && 'GoldenEvals' || 'SafetyEvals' }}
