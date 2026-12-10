@@ -7,7 +7,7 @@ namespace CyVault.Api.Assistant;
 /// <summary>
 /// The agent loop: asks the chat model on Foundry (gpt-5.4-mini) a question with the tool list,
 /// runs each tool it asks for (here, in the Function, for the signed-in user only), sends the
-/// results back, and repeats until the model answers. Diagram: docs/rag-flow-azure.svg, part B.
+/// results back, and repeats until the model answers. Diagram: docs/azure/rag-flow-azure.svg, part B.
 /// </summary>
 /// <param name="clock">Gives the model today's date; the evals fix it so "this month" never drifts.</param>
 public sealed class AssistantChat(

@@ -4,7 +4,7 @@
     The assistant's evals: runs the real AssistantChat and AssistantTools against the cases in
     /evals (fake balances, fixed date) with a real model. Not part of the normal test run: it needs
     a model (OPENAI_API_KEY, or EVAL_FOUNDRY_ENDPOINT) and costs model calls. Without one, every
-    case is skipped. Diagram: docs/ai-assistant-eval-runner.svg.
+    case is skipped. Diagram: docs/azure/ai-assistant-eval-runner.svg.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

@@ -28,7 +28,7 @@ public sealed record EvalResult(
 
 /// <summary>
 /// Runs one case: seeds the fakes, asks the real assistant, runs the exact checks and appends the
-/// result to evals/out/{set}.results.jsonl. Steps 1 to 4 of docs/ai-assistant-eval-runner.svg.
+/// result to evals/out/{set}.results.jsonl. Steps 1 to 4 of docs/azure/ai-assistant-eval-runner.svg.
 /// </summary>
 public static class EvalRun
 {

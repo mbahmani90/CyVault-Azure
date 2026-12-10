@@ -23,7 +23,7 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
 ## Step 1: Function stub
 
 **What:** a new `PostAssistant` function, `POST /api/me/assistant`, in a new Assistant module:
-[`azure-backend/src/CyVault.Api/Assistant/AssistantFunctions.cs`](../azure-backend/src/CyVault.Api/Assistant/AssistantFunctions.cs).
+[`azure-backend/src/CyVault.Api/Assistant/AssistantFunctions.cs`](../../azure-backend/src/CyVault.Api/Assistant/AssistantFunctions.cs).
 
 **How it works now:**
 - Checks the caller's Entra token with `CallerAuthentication`, the same as every other function.
@@ -38,7 +38,7 @@ same Function App, so it deploys with the others and shares their Managed Identi
 
 ## Step 2: Foundry resource and model
 
-**What:** in [`azure-backend/infra/resources.bicep`](../azure-backend/infra/resources.bicep), under
+**What:** in [`azure-backend/infra/resources.bicep`](../../azure-backend/infra/resources.bicep), under
 "AI assistant (Foundry)":
 - **Foundry resource** `ai-cyvault-<token>` (`Microsoft.CognitiveServices/accounts`, kind
   `AIServices`, in the environment's region, North Europe). Key login is off
@@ -75,7 +75,7 @@ in North Europe. Creating the new resource is still blocked by Azure's anti-abus
 ## Step 3: Role on the Foundry resource
 
 **What:** two role assignments in
-[`azure-backend/infra/resources.bicep`](../azure-backend/infra/resources.bicep), scoped to the
+[`azure-backend/infra/resources.bicep`](../../azure-backend/infra/resources.bicep), scoped to the
 Foundry resource only, with the built-in role **Cognitive Services OpenAI User**:
 - `foundryOpenAIUser`: for the Function's Managed Identity.
 - `developerFoundryOpenAIUser`: for the developer (`principalId`), only when it's set, so the
@@ -99,7 +99,7 @@ balances' names and descriptions: "Galp fuel" or "oil change" never contain the 
 Semantic search compares vectors, and an embedding model makes them.
 
 **What:** a second deployment on the same Foundry resource, in
-[`azure-backend/infra/resources.bicep`](../azure-backend/infra/resources.bicep):
+[`azure-backend/infra/resources.bicep`](../../azure-backend/infra/resources.bicep):
 - **`text-embedding-3-small`** (version `1`), `GlobalStandard`, 50K tokens per minute. Each
   text becomes 1536 numbers. It's the smaller, cheaper of the two embedding models North Europe
   offers, and good enough for short texts like balance names and descriptions.
@@ -119,7 +119,7 @@ resource, embeddings included.
 **Why:** the vectors are searched here, never in Table Storage. AI Search finds the closest
 vectors without scanning them all, and filters by the user's `oid`.
 
-**What:** in [`azure-backend/infra/resources.bicep`](../azure-backend/infra/resources.bicep),
+**What:** in [`azure-backend/infra/resources.bicep`](../../azure-backend/infra/resources.bicep),
 under "Semantic search (Azure AI Search)":
 - **Search service** `srch-cyvault-<token>`, **Free tier** (50 MB, about 5,000 balances with
   their vectors, no cost). Key login is off (`disableLocalAuth`): Entra ID roles only.
@@ -144,7 +144,7 @@ registers it automatically.
 
 ## Step 6a: Embedding client
 
-**What:** [`Assistant/TextEmbeddings.cs`](../azure-backend/src/CyVault.Api/Assistant/TextEmbeddings.cs)
+**What:** [`Assistant/TextEmbeddings.cs`](../../azure-backend/src/CyVault.Api/Assistant/TextEmbeddings.cs)
 calls `text-embedding-3-small` on Foundry with the `Azure.AI.OpenAI` SDK and the Function's
 Managed Identity (`az login` locally), configured from `Assistant__Endpoint` and
 `Assistant__EmbeddingDeployment`. `TryEmbedAsync` returns the text's vector (1536 floats), or
@@ -162,7 +162,7 @@ the index means embedding every balance again.
 
 **What:** every saved balance is copied to the `balances` index in AI Search, with its vector, so
 AI Search can find it by meaning. Diagram: [semantic-search-balances.svg](semantic-search-balances.svg).
-- **`AiSearchBalanceIndex`** ([Balance/Data/AiSearchBalanceIndex.cs](../azure-backend/src/CyVault.Api/Balance/Data/AiSearchBalanceIndex.cs)),
+- **`AiSearchBalanceIndex`** ([Balance/Data/AiSearchBalanceIndex.cs](../../azure-backend/src/CyVault.Api/Balance/Data/AiSearchBalanceIndex.cs)),
   the data layer's `IBalanceSearchIndex`, with the `Azure.Search.Documents` SDK (12.1.0) and the Function's Managed Identity.
 - **One document per balance** (`BalanceSearchDocument`): `id` (`oid` + `_` + balance ID),
   `oid` (filterable: every search will filter on it), `balanceId`, `name` and `description`
@@ -193,11 +193,11 @@ indexes it again. Without a search endpoint (local runs against Azurite) nothing
 
 **What:** `POST /api/me/assistant` now sends the question to `gpt-5.4-mini` on Foundry and returns
 its answer, instead of the fixed text.
-- **`AssistantChat`** ([Assistant/AssistantChat.cs](../azure-backend/src/CyVault.Api/Assistant/AssistantChat.cs)):
+- **`AssistantChat`** ([Assistant/AssistantChat.cs](../../azure-backend/src/CyVault.Api/Assistant/AssistantChat.cs)):
   sends two messages, the standing instructions (a finance app's assistant, answer briefly in
   the question's language, don't guess numbers it can't see) and the user's question.
 - **One Foundry client** for both models (`CreateFoundryClient` in
-  [Program.cs](../azure-backend/src/CyVault.Api/Program.cs)): the chat model for `AssistantChat`,
+  [Program.cs](../../azure-backend/src/CyVault.Api/Program.cs)): the chat model for `AssistantChat`,
   the embedding model for `TextEmbeddings`. Managed Identity, no keys.
 - **No tools yet:** the model sees only the question, never the user's balances. It's told to
   say so when a question needs them.
@@ -218,14 +218,14 @@ its answer, instead of the fixed text.
 I spend on fruit last month?". This is part B of [rag-flow-azure.svg](rag-flow-azure.svg), with
 `search_balances` in place of `search_docs`.
 
-**The loop** ([Assistant/AssistantChat.cs](../azure-backend/src/CyVault.Api/Assistant/AssistantChat.cs)):
+**The loop** ([Assistant/AssistantChat.cs](../../azure-backend/src/CyVault.Api/Assistant/AssistantChat.cs)):
 1. The Function sends the instructions (with today's date), the question and the tool list to
    `gpt-5.4-mini`.
 2. If the model asks for tools, the Function runs each one and sends the results back.
 3. Repeat until the model answers, at most **5 model calls**. The 5th is sent with no tools
    allowed, so the model has to answer with what it has.
 
-**The tools** ([Assistant/AssistantTools.cs](../azure-backend/src/CyVault.Api/Assistant/AssistantTools.cs)),
+**The tools** ([Assistant/AssistantTools.cs](../../azure-backend/src/CyVault.Api/Assistant/AssistantTools.cs)),
 both read-only:
 | Tool | Arguments | What runs | Returns |
 |---|---|---|---|
