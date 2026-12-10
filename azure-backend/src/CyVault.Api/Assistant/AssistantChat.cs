@@ -20,7 +20,8 @@ public sealed class AssistantChat(
     private const string Instructions =
         """
         You are the assistant in CyVault, a personal finance app. Today is {0}.
-        Answer briefly, in the language of the question.
+        Answer briefly, in the language of the question, as plain text: the app shows no Markdown
+        tables, links or headings. Dates as YYYY-MM-DD.
 
         To answer about the user's money:
         1. Call search_balances with a few words for what to look for (e.g. "car", "fruit", "house") and,
@@ -34,8 +35,11 @@ public sealed class AssistantChat(
     /// <summary>False where no model is configured, as in local runs against Azurite.</summary>
     public bool IsConfigured => client is not null;
 
-    /// <summary>The model's answer to <paramref name="question"/>, using the tools for <paramref name="oid"/> only.</summary>
-    public async Task<string> AskAsync(string oid, string question, CancellationToken cancellationToken)
+    /// <summary>
+    /// The model's answer to <paramref name="question"/>, using the tools for <paramref name="oid"/> only,
+    /// with the tokens all its model calls used.
+    /// </summary>
+    public async Task<AssistantReply> AskAsync(string oid, string question, CancellationToken cancellationToken)
     {
         if (client is null) throw new InvalidOperationException("No assistant model is configured.");
 
@@ -46,6 +50,7 @@ public sealed class AssistantChat(
             new UserChatMessage(question),
         ];
 
+        var usage = AssistantUsage.None;
         for (var round = 1; ; round++)
         {
             var options = new ChatCompletionOptions();
@@ -54,10 +59,13 @@ public sealed class AssistantChat(
             if (round == MaxRounds) options.ToolChoice = ChatToolChoice.CreateNoneChoice();
 
             var completion = (await client.CompleteChatAsync(messages, options, cancellationToken)).Value;
+            usage = usage.Add(completion.Model, completion.Usage);
             if (completion.FinishReason != ChatFinishReason.ToolCalls)
             {
-                logger.LogInformation("Assistant answered after {Rounds} model calls", round);
-                return string.Concat(completion.Content.Select(part => part.Text)).Trim();
+                logger.LogInformation(
+                    "Assistant answered after {Rounds} model calls with {InputTokens} input and {OutputTokens} output tokens",
+                    round, usage.InputTokens, usage.OutputTokens);
+                return new AssistantReply(string.Concat(completion.Content.Select(part => part.Text)).Trim(), usage);
             }
 
             // The model's request stays in the conversation, followed by one result per tool call.

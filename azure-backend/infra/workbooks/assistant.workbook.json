@@ -1,0 +1,202 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "## CyVault assistant\nTokens, cost, speed and errors of `POST /me/assistant`. Per-answer rows are also in the `assistantusage` table. Cost uses the prices in `Assistant__Pricing__*` (USD per 1M tokens)."
+      },
+      "name": "intro"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "9b1c2f0e-1d7a-4a35-9d6b-6a1f3b2c9e01",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 604800000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                },
+                {
+                  "durationMs": 7776000000
+                }
+              ],
+              "allowCustom": true
+            }
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components"
+      },
+      "name": "parameters"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let usage = traces\n| where timestamp {TimeRange}\n| where customDimensions.CategoryName == \"CyVault.Api.Assistant.AssistantFunctions\"\n| where message startswith \"Assistant usage\"\n| extend Model = tostring(customDimensions.Model),\n    User = tostring(customDimensions.ObjectId),\n    ModelCalls = toint(customDimensions.ModelCalls),\n    Input = toint(customDimensions.InputTokens),\n    Cached = coalesce(toint(customDimensions.CachedInputTokens), 0),\n    Output = toint(customDimensions.OutputTokens),\n    Cost = todouble(customDimensions.Cost),\n    Currency = tostring(customDimensions.Currency);\nlet assistant = requests\n| where timestamp {TimeRange}\n| where name == \"POST api/me/assistant\";\n// With no answers yet the averages are 0, not NaN.\nlet answers = usage | summarize Answers = count(), Tokens = sum(Input + Output), Cost = sum(Cost), Calls = sum(ModelCalls)\n    | extend AvgTokens = iff(Answers == 0, 0.0, todouble(Tokens) / Answers),\n        AvgCost = iff(Answers == 0, 0.0, Cost / Answers),\n        AvgCalls = iff(Answers == 0, 0.0, todouble(Calls) / Answers);\nlet speed = assistant | summarize P95 = coalesce(percentile(duration, 95) / 1000.0, 0.0), Failed = countif(success == false and resultCode != \"401\");\nanswers | extend k = 1 | join kind=inner (speed | extend k = 1) on k\n| project [\"Answers\"] = todouble(Answers), [\"Tokens\"] = todouble(Tokens), [\"Cost (USD)\"] = round(Cost, 4),\n    [\"Tokens per answer\"] = round(AvgTokens, 0), [\"Cost per answer (USD)\"] = round(AvgCost, 5),\n    [\"Model calls per answer\"] = round(AvgCalls, 1), [\"p95 time (s)\"] = round(P95, 1), [\"Failed (not 401)\"] = todouble(Failed)\n| evaluate narrow()\n| project Metric = Column, Value = todouble(Value)",
+        "size": 4,
+        "title": "Summary",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Metric",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Value",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            },
+            "numberFormat": {
+              "unit": 0,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 4
+              }
+            }
+          },
+          "showBorder": true
+        }
+      },
+      "name": "summary"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let usage = traces\n| where timestamp {TimeRange}\n| where customDimensions.CategoryName == \"CyVault.Api.Assistant.AssistantFunctions\"\n| where message startswith \"Assistant usage\"\n| extend Model = tostring(customDimensions.Model),\n    User = tostring(customDimensions.ObjectId),\n    ModelCalls = toint(customDimensions.ModelCalls),\n    Input = toint(customDimensions.InputTokens),\n    Cached = coalesce(toint(customDimensions.CachedInputTokens), 0),\n    Output = toint(customDimensions.OutputTokens),\n    Cost = todouble(customDimensions.Cost),\n    Currency = tostring(customDimensions.Currency);\nusage\n| summarize [\"Input (uncached)\"] = sum(Input - Cached), [\"Input (cached)\"] = sum(Cached), Output = sum(Output) by bin(timestamp, 1d)",
+        "size": 0,
+        "title": "Tokens per day",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "timestamp"
+        }
+      },
+      "name": "tokens-per-day",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let usage = traces\n| where timestamp {TimeRange}\n| where customDimensions.CategoryName == \"CyVault.Api.Assistant.AssistantFunctions\"\n| where message startswith \"Assistant usage\"\n| extend Model = tostring(customDimensions.Model),\n    User = tostring(customDimensions.ObjectId),\n    ModelCalls = toint(customDimensions.ModelCalls),\n    Input = toint(customDimensions.InputTokens),\n    Cached = coalesce(toint(customDimensions.CachedInputTokens), 0),\n    Output = toint(customDimensions.OutputTokens),\n    Cost = todouble(customDimensions.Cost),\n    Currency = tostring(customDimensions.Currency);\nusage\n| summarize Cost = round(sum(Cost), 4) by bin(timestamp, 1d)",
+        "size": 0,
+        "title": "Cost per day (USD)",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "barchart"
+      },
+      "name": "cost-per-day",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let assistant = requests\n| where timestamp {TimeRange}\n| where name == \"POST api/me/assistant\";\nassistant\n| summarize count() by Result = case(resultCode == \"200\", \"200 answered\", resultCode == \"503\", \"503 busy / off\",\n    resultCode == \"504\", \"504 timed out\", resultCode == \"502\", \"502 model or search failed\",\n    resultCode == \"401\", \"401 not signed in\", strcat(resultCode, \" other\")), bin(timestamp, 1h)",
+        "size": 0,
+        "title": "Requests by result",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "name": "requests-by-result",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let assistant = requests\n| where timestamp {TimeRange}\n| where name == \"POST api/me/assistant\";\nassistant\n| where success == true\n| summarize p50 = percentile(duration, 50) / 1000.0, p95 = percentile(duration, 95) / 1000.0 by bin(timestamp, 1h)",
+        "size": 0,
+        "title": "Response time (seconds)",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "name": "response-time",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let usage = traces\n| where timestamp {TimeRange}\n| where customDimensions.CategoryName == \"CyVault.Api.Assistant.AssistantFunctions\"\n| where message startswith \"Assistant usage\"\n| extend Model = tostring(customDimensions.Model),\n    User = tostring(customDimensions.ObjectId),\n    ModelCalls = toint(customDimensions.ModelCalls),\n    Input = toint(customDimensions.InputTokens),\n    Cached = coalesce(toint(customDimensions.CachedInputTokens), 0),\n    Output = toint(customDimensions.OutputTokens),\n    Cost = todouble(customDimensions.Cost),\n    Currency = tostring(customDimensions.Currency);\nusage\n| summarize Answers = count() by [\"Model calls\"] = tostring(ModelCalls)\n| order by [\"Model calls\"] asc",
+        "size": 0,
+        "title": "Model calls per answer",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "barchart"
+      },
+      "name": "model-calls",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let usage = traces\n| where timestamp {TimeRange}\n| where customDimensions.CategoryName == \"CyVault.Api.Assistant.AssistantFunctions\"\n| where message startswith \"Assistant usage\"\n| extend Model = tostring(customDimensions.Model),\n    User = tostring(customDimensions.ObjectId),\n    ModelCalls = toint(customDimensions.ModelCalls),\n    Input = toint(customDimensions.InputTokens),\n    Cached = coalesce(toint(customDimensions.CachedInputTokens), 0),\n    Output = toint(customDimensions.OutputTokens),\n    Cost = todouble(customDimensions.Cost),\n    Currency = tostring(customDimensions.Currency);\nusage\n| summarize Answers = count(), Tokens = sum(Input + Output), [\"Cost (USD)\"] = round(sum(Cost), 4) by User, Model\n| order by [\"Cost (USD)\"] desc",
+        "size": 0,
+        "title": "Cost by user",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table"
+      },
+      "name": "cost-by-user",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let usage = traces\n| where timestamp {TimeRange}\n| where customDimensions.CategoryName == \"CyVault.Api.Assistant.AssistantFunctions\"\n| where message startswith \"Assistant usage\"\n| extend Model = tostring(customDimensions.Model),\n    User = tostring(customDimensions.ObjectId),\n    ModelCalls = toint(customDimensions.ModelCalls),\n    Input = toint(customDimensions.InputTokens),\n    Cached = coalesce(toint(customDimensions.CachedInputTokens), 0),\n    Output = toint(customDimensions.OutputTokens),\n    Cost = todouble(customDimensions.Cost),\n    Currency = tostring(customDimensions.Currency);\nusage\n| project timestamp, User, Model, ModelCalls, Input, Cached, Output, Total = Input + Output, Cost, Currency\n| order by timestamp desc\n| take 50",
+        "size": 0,
+        "title": "Latest answers",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table"
+      },
+      "name": "latest-answers"
+    }
+  ],
+  "isLocked": false,
+  "fallbackResourceIds": [
+    "Azure Monitor"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

@@ -14,9 +14,15 @@ namespace CyVault.Api.Assistant;
 /// The AI assistant: the user asks a question about their own data and gets an answer.
 /// The question goes to the agent loop (<see cref="AssistantChat"/>): the chat model on Foundry
 /// searches and sums the user's balances through tools. Every tool uses the oid from the token,
-/// never a user ID chosen by the model.
+/// never a user ID chosen by the model. Each answer's tokens and cost are saved to the usage table
+/// and returned with it.
 /// </summary>
-public sealed class AssistantFunctions(AssistantChat chat, ILogger<AssistantFunctions> logger)
+public sealed class AssistantFunctions(
+    AssistantChat chat,
+    AssistantUsageLog usageLog,
+    AssistantPricing pricing,
+    TimeProvider clock,
+    ILogger<AssistantFunctions> logger)
 {
     public const int MaxQuestionLength = 1000;
 
@@ -49,9 +55,19 @@ public sealed class AssistantFunctions(AssistantChat chat, ILogger<AssistantFunc
 
         try
         {
-            var answer = await chat.AskAsync(caller.ObjectId!, question, cancellationToken);
-            logger.LogInformation("Answered an assistant question from {ObjectId}", caller.ObjectId);
-            return new OkObjectResult(new AssistantResponse(answer));
+            var reply = await chat.AskAsync(caller.ObjectId!, question, cancellationToken);
+            var cost = pricing.CostOf(reply.Usage);
+            await usageLog.SaveAsync(
+                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, cost, pricing.Currency, cancellationToken);
+            // One line per answer with every number as its own field: the assistant workbook in
+            // Application Insights charts these (infra/workbooks/assistant.workbook.json).
+            logger.LogInformation(
+                "Assistant usage for {ObjectId}: {Model}, {ModelCalls} model calls, {InputTokens} input " +
+                "({CachedInputTokens} cached) and {OutputTokens} output tokens, cost {Cost} {Currency}",
+                caller.ObjectId, reply.Usage.Model, reply.Usage.ModelCalls, reply.Usage.InputTokens,
+                reply.Usage.CachedInputTokens, reply.Usage.OutputTokens, cost, pricing.Currency);
+            return new OkObjectResult(new AssistantResponse(
+                reply.Answer, AssistantUsageMapper.ToResponse(reply.Usage, cost, pricing.Currency)));
         }
         // Still busy after the SDK's own retries: the user can ask again shortly.
         catch (ClientResultException e) when (e.Status == StatusCodes.Status429TooManyRequests)
@@ -86,5 +102,9 @@ public sealed class AssistantFunctions(AssistantChat chat, ILogger<AssistantFunc
 /// <summary>What the client sends: the user's question.</summary>
 public sealed record AssistantRequest(string? Question);
 
-/// <summary>What the API returns: the assistant's answer.</summary>
-public sealed record AssistantResponse(string Answer);
+/// <summary>What the API returns: the assistant's answer and what it used.</summary>
+public sealed record AssistantResponse(string Answer, AssistantUsageResponse Usage);
+
+/// <summary>The tokens one answer used and what they cost. Cached input tokens are part of the input tokens.</summary>
+public sealed record AssistantUsageResponse(
+    int InputTokens, int CachedInputTokens, int OutputTokens, int TotalTokens, decimal Cost, string Currency);

@@ -54,7 +54,7 @@ public static class EvalRun
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            answer = await chat.AskAsync(set.User, evalCase.Question, timeout.Token);
+            answer = (await chat.AskAsync(set.User, evalCase.Question, timeout.Token)).Answer;
         }
         catch (Exception e)
         {

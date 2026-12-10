@@ -22,11 +22,20 @@ var transferTableName = 'transfers'
 var deviceTableName = 'devices'
 var challengeTableName = 'challenges'
 var pushTokenTableName = 'pushtokens'
+var assistantUsageTableName = 'assistantusage'
 var cardKeyName = 'card-key'
 var deploymentContainerName = 'app-package'
 var assistantModelName = 'gpt-5.4-mini'
 var assistantModelVersion = '2026-03-17'
 var assistantModelCapacity = 10
+// What gpt-5.4-mini costs per million tokens, in USD (OpenAI's list price). Each answer's cost is
+// worked out from these and saved with its tokens. Update them if the model or its price changes.
+var assistantPricing = {
+  currency: 'USD'
+  inputPerMillion: '0.75'
+  cachedInputPerMillion: '0.075'
+  outputPerMillion: '4.50'
+}
 var embeddingModelName = 'text-embedding-3-small'
 var embeddingModelVersion = '1'
 var embeddingModelCapacity = 50
@@ -74,6 +83,22 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
   properties: {
     Application_Type: 'web'
     WorkspaceResourceId: logs.id
+  }
+}
+
+// The assistant's tokens, cost, speed and errors as charts: Azure portal > Monitor > Workbooks,
+// or Application Insights > Workbooks. It reads the "Assistant usage" log line the Function writes
+// for every answer, and the requests to POST /me/assistant.
+resource assistantWorkbook 'Microsoft.Insights/workbooks@2023-06-01' = {
+  name: guid(resourceGroup().id, 'cyvault-assistant-workbook')
+  location: location
+  tags: tags
+  kind: 'shared'
+  properties: {
+    displayName: 'CyVault assistant (${environmentName})'
+    category: 'workbook'
+    sourceId: appInsights.id
+    serializedData: loadTextContent('workbooks/assistant.workbook.json')
   }
 }
 
@@ -157,6 +182,11 @@ resource avatarStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
 
     resource pushTokens 'tables' = {
       name: pushTokenTableName
+    }
+
+    // One row per assistant answer: its tokens and cost.
+    resource assistantUsage 'tables' = {
+      name: assistantUsageTableName
     }
   }
 }
@@ -344,6 +374,8 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       ChallengeStorage__TableName: challengeTableName
       PushTokenStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
       PushTokenStorage__TableName: pushTokenTableName
+      AssistantUsageStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
+      AssistantUsageStorage__TableName: assistantUsageTableName
       // Without a version, so new cards are always wrapped with card-key's current version.
       CardEncryption__KeyId: keyVault::cardKey.properties.keyUri
       // Pushes through FCM: Google trusts this Function's identity through workload identity
@@ -361,6 +393,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Assistant__OpenAIApiKey: useFoundry ? '' : '@Microsoft.KeyVault(VaultName=${keyVault.name};SecretName=${openAIKeySecretName})'
       Assistant__Deployment: assistantModelName
       Assistant__EmbeddingDeployment: embeddingModelName
+      Assistant__Pricing__Currency: assistantPricing.currency
+      Assistant__Pricing__InputPerMillion: assistantPricing.inputPerMillion
+      Assistant__Pricing__CachedInputPerMillion: assistantPricing.cachedInputPerMillion
+      Assistant__Pricing__OutputPerMillion: assistantPricing.outputPerMillion
       Search__Endpoint: 'https://${search.name}.search.windows.net'
       Search__IndexName: balanceIndexName
     }
@@ -569,6 +605,27 @@ resource pushTokensContributor 'Microsoft.Authorization/roleAssignments@2022-04-
 resource developerPushTokensContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
   name: guid(avatarStorage::tableService::pushTokens.id, principalId, roles.storageTableDataContributor)
   scope: avatarStorage::tableService::pushTokens
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+// The Function may read and write the assistantusage table: the tokens and cost of each answer.
+resource assistantUsageContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(avatarStorage::tableService::assistantUsage.id, functionApp.id, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::assistantUsage
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource developerAssistantUsageContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(avatarStorage::tableService::assistantUsage.id, principalId, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::assistantUsage
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
     principalId: principalId

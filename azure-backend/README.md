@@ -200,6 +200,19 @@ These steps are manual for now, once per environment, in its tenant:
    CyVault API app. If the tenant doesn't accept the federated credential, set the
    `Graph__ClientSecret` app setting on the Function App instead.
 
+## Assistant usage
+
+Every assistant answer saves its tokens and cost to the `assistantusage` table (`PartitionKey` =
+the user's `oid`, newest first) and returns them with the answer, so the app shows them under it.
+The cost uses the prices per million tokens in `Assistant__Pricing__*`, set in `resources.bicep`
+(`assistantPricing`): change them there when the model or its price changes. The question and the
+answer are never stored. How it works: [assistant-usage-flow.svg](../docs/azure/assistant-usage-flow.svg).
+
+To watch it as charts, open **Azure portal > Monitor > Workbooks > CyVault assistant (&lt;env&gt;)**
+(also under the Application Insights resource). Bicep deploys it from
+`infra/workbooks/assistant.workbook.json`: answers, tokens and cost per day, cost per answer and per
+user, model calls per answer, response time (p50/p95) and requests by result (200, 502, 503, 504).
+
 ## Push notifications
 
 When a transfer completes, the Function sends a push to each phone of the receiver that saved its

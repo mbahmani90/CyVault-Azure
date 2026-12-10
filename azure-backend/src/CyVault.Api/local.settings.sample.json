@@ -21,6 +21,12 @@
         "ChallengeStorage__TableName": "challenges",
         "PushTokenStorage__ConnectionString": "UseDevelopmentStorage=true",
         "PushTokenStorage__TableName": "pushtokens",
+        "AssistantUsageStorage__ConnectionString": "UseDevelopmentStorage=true",
+        "AssistantUsageStorage__TableName": "assistantusage",
+        "Assistant__Pricing__Currency": "USD",
+        "Assistant__Pricing__InputPerMillion": "0.75",
+        "Assistant__Pricing__CachedInputPerMillion": "0.075",
+        "Assistant__Pricing__OutputPerMillion": "4.50",
         "CardEncryption__KeyId": "https://<key vault name>.vault.azure.net/keys/card-key",
         "Graph__ClientSecret": "<CyVault API client secret, only for POST /me/signout>"
     }
