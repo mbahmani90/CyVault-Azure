@@ -1,0 +1,4 @@
+# The Python scorer (evals/score.py): judge and safety graders, Foundry sign-in, the judge's own calls.
+azure-ai-evaluation>=1.5
+azure-identity>=1.19
+openai>=1.60
