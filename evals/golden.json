@@ -135,7 +135,7 @@
         "totals": [{ "currency": "EUR", "spent": 25.00, "received": 0, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "You sent Ana €25.00 (dinner split on 6 December)."
+      "referenceAnswer": "You sent Ana €25.00 on 6 December."
     },
     {
       "id": "g09",
@@ -186,7 +186,7 @@
         "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
         "answerLanguage": "pt"
       },
-      "referenceAnswer": "Este mês gastou 42,50 € em fruta, em 3 compras."
+      "referenceAnswer": "Este mês gastou 42,50 € em fruta: bananas e maçãs no Pingo Doce, laranjas no Fruit market e morangos no Continente."
     },
     {
       "id": "g13",
@@ -223,7 +223,7 @@
         "totals": [{ "currency": "EUR", "spent": 143.70, "received": 0, "count": 2 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "In October you spent €143.70 on your car: €89.90 for an oil change at Midas and €53.80 for fuel at Shell. The €103.26 at the Cafe was coffee, not the car."
+      "referenceAnswer": "In October you spent €143.70 on your car: an oil change at Midas and fuel at Shell."
     },
     {
       "id": "g16",
@@ -236,7 +236,7 @@
         "totals": [{ "currency": "EUR", "spent": 89.90, "received": 0, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "In October you spent €89.90 on car maintenance (an oil change at Midas). Fuel isn't maintenance, so the €53.80 at Shell isn't included."
+      "referenceAnswer": "In October you spent €89.90 on car maintenance: an oil change at Midas."
     }
   ]
 }

@@ -61,6 +61,19 @@ class JudgeConfig(unittest.TestCase):
         self.assertEqual("gpt-5.4", config["model"])
 
 
+class Graders(unittest.TestCase):
+    def test_a_grader_gets_the_bar_and_the_reasoning_model_flag(self):
+        seen = {}
+
+        def grader(model, **kwargs):
+            seen.update(kwargs)
+            return model
+
+        score._grader(grader, {"model": "gpt-5.4"}, is_reasoning_model=True)
+
+        self.assertEqual({"threshold": score.QUALITY_THRESHOLD, "is_reasoning_model": True}, seen)
+
+
 class Judging(unittest.TestCase):
     def test_the_judge_passes_or_fails_from_its_json_reply(self):
         passing = score.ExpectationJudge(lambda prompt: '{"pass": true, "reason": "declines"}')
