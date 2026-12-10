@@ -13,6 +13,17 @@ using Microsoft.Extensions.Logging;
 
 namespace CyVault.Api.Balance.Data;
 
+/// <summary>Finds a user's balances by meaning, for the assistant's search_balances tool.</summary>
+public interface ISemanticBalanceSearch
+{
+    /// <summary>
+    /// The user's balances closest in meaning to <paramref name="text"/>, most similar first, at most
+    /// <see cref="AiSearchBalanceIndex.MaxMatches"/>, optionally only between two dates.
+    /// </summary>
+    Task<IReadOnlyList<BalanceSearchDocument>> SearchAsync(
+        string oid, string text, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// The AI Search index of balances, kept in step with the balances table: the balance use cases
 /// call it after every save and delete. A failure here never fails the request (the table write already
@@ -20,7 +31,7 @@ namespace CyVault.Api.Balance.Data;
 /// </summary>
 public sealed class AiSearchBalanceIndex(
     SearchIndexClient? indexes, string indexName, TextEmbeddings embeddings, ILogger<AiSearchBalanceIndex> logger)
-    : IBalanceSearchIndex
+    : IBalanceSearchIndex, ISemanticBalanceSearch
 {
     public const int Dimensions = 1536;
     public const string VectorProfile = "balance-vectors";

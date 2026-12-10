@@ -1,17 +1,24 @@
 using System.Globalization;
 using System.Text.Json;
-using Azure.Data.Tables;
 using CyVault.Api.Balance.Data;
+using CyVault.Api.Balance.Domain;
 using OpenAI.Chat;
 
 namespace CyVault.Api.Assistant;
+
+/// <summary>Runs the tool calls the assistant's model asks for; the evals wrap it to record them.</summary>
+public interface IAssistantToolRunner
+{
+    /// <summary>Runs one tool call and returns its result as JSON for the model.</summary>
+    Task<string> RunAsync(string oid, ChatToolCall call, CancellationToken cancellationToken);
+}
 
 /// <summary>
 /// The tools the assistant's model may call. Each runs here, in the Function, for the signed-in
 /// user only: the oid comes from the token, and no tool takes a user ID, so the model can't reach
 /// anyone else's data whatever it asks for. All tools only read.
 /// </summary>
-public sealed class AssistantTools(AiSearchBalanceIndex index, TableClient balances)
+public sealed class AssistantTools(ISemanticBalanceSearch index, IBalanceRepository balances) : IAssistantToolRunner
 {
     public const int MaxIdsToSum = 500;
 
@@ -115,18 +122,14 @@ public sealed class AssistantTools(AiSearchBalanceIndex index, TableClient balan
         if (ids.Count > MaxIdsToSum) return new { error = $"At most {MaxIdsToSum} ids at a time." };
 
         var rows = await Task.WhenAll(ids.Select(async id =>
-        {
-            var row = await balances.GetEntityIfExistsAsync<BalanceEntity>(
-                oid, id, select: BalanceColumns, cancellationToken: cancellationToken);
-            return (id, row: row.HasValue ? row.Value : null);
-        }));
+            (id, row: await balances.GetAsync(oid, id, cancellationToken))));
 
         var totals = rows
             .Where(r => r.row is not null)
             .GroupBy(r => r.row!.Currency)
             .Select(group =>
             {
-                var signed = group.Select(r => BalanceEntityMapper.ToDomain(r.row!).SignedAmount).ToList();
+                var signed = group.Select(r => r.row!.SignedAmount).ToList();
                 var spent = -signed.Where(a => a < 0).Sum();
                 var received = signed.Where(a => a > 0).Sum();
                 return new { currency = group.Key, spent, received, net = received - spent, count = signed.Count };
@@ -135,8 +138,6 @@ public sealed class AssistantTools(AiSearchBalanceIndex index, TableClient balan
         var notFound = rows.Where(r => r.row is null).Select(r => r.id).ToList();
         return new { totals, notFound };
     }
-
-    private static readonly string[] BalanceColumns = ["Amount", "Currency", "Type"];
 
     private static DateTimeOffset? DateArgument(JsonElement arguments, string name) =>
         arguments.TryGetProperty(name, out var value) && value.GetString() is { Length: > 0 } text

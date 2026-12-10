@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 770" width="1100" height="770" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <title>CI flow of the assistant evaluation: GitHub Actions runs the C# runner and the Python scorer against Foundry</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1565c0"/>
+    </marker>
+    <style>
+      .ci { fill: #f3e5f5; stroke: #7b1fa2; stroke-width: 2; }
+      .step { fill: #ffffff; stroke: #455a64; stroke-width: 2; }
+      .exact { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 2; }
+      .judge { fill: #e3f2fd; stroke: #1565c0; stroke-width: 2; }
+      .gate { fill: #fff8e1; stroke: #f9a825; stroke-width: 2; }
+      .foundry { fill: #f5f9ff; stroke: #1565c0; stroke-width: 2; stroke-dasharray: 8 6; }
+      .fbox { fill: #ffffff; stroke: #1565c0; stroke-width: 1.5; }
+      .out { fill: #fafafa; stroke: #757575; stroke-width: 1.5; }
+      .num { fill: #455a64; }
+      .n { font-size: 14px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+      .h { font-size: 16px; font-weight: 600; fill: #212121; }
+      .hf { font-size: 14px; font-weight: 600; fill: #0d47a1; }
+      .t { font-size: 13px; fill: #424242; }
+      .m { font-size: 12.5px; fill: #424242; font-family: Consolas, Menlo, monospace; }
+      .s { font-size: 12px; fill: #757575; }
+      .lb { font-size: 11.5px; fill: #1565c0; font-weight: 600; }
+      .line { stroke: #555; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .call { stroke: #1565c0; stroke-width: 1.8; fill: none; marker-start: url(#arrowBlue); marker-end: url(#arrowBlue); }
+      .send { stroke: #1565c0; stroke-width: 1.8; fill: none; marker-end: url(#arrowBlue); }
+    </style>
+  </defs>
+
+  <rect width="1100" height="770" fill="#ffffff"/>
+  <text x="550" y="36" text-anchor="middle" font-size="24" font-weight="700" fill="#212121">CI: how the assistant is evaluated</text>
+  <text x="550" y="60" text-anchor="middle" class="s">GitHub Actions workflow assistant-evals · the runner asks the assistant, the scorer asks Foundry to grade</text>
+
+  <!-- Trigger -->
+  <rect class="ci" x="50" y="80" width="570" height="62" rx="12"/>
+  <text class="h" x="70" y="105">Trigger</text>
+  <text class="t" x="70" y="127">PR that changes Assistant/** or evals/** · nightly schedule · manual run</text>
+  <path d="M335 142 L335 160" class="line"/>
+
+  <!-- 1 Set up -->
+  <rect class="step" x="50" y="162" width="570" height="62" rx="12"/>
+  <circle class="num" cx="76" cy="186" r="13"/><text class="n" x="76" y="191">1</text>
+  <text class="h" x="98" y="192">Set up</text>
+  <text class="t" x="98" y="213">checkout · .NET · Python · <tspan class="m">pip install azure-ai-evaluation</tspan></text>
+  <path d="M335 224 L335 242" class="line"/>
+
+  <!-- 2 Sign in -->
+  <rect class="step" x="50" y="244" width="570" height="62" rx="12"/>
+  <circle class="num" cx="76" cy="268" r="13"/><text class="n" x="76" y="273">2</text>
+  <text class="h" x="98" y="274">Sign in to Azure</text>
+  <text class="t" x="98" y="295">azure/login with OIDC (federated credential): no secret stored in GitHub</text>
+  <path d="M335 306 L335 326" class="line"/>
+
+  <!-- 3 C# runner -->
+  <rect class="exact" x="50" y="328" width="570" height="72" rx="12"/>
+  <circle class="num" cx="76" cy="352" r="13"/><text class="n" x="76" y="357">3</text>
+  <text class="h" x="98" y="358">C# runner: dotnet test CyVault.Api.Evals</text>
+  <text class="t" x="98" y="378">fake data + fixed date → runs the real assistant → exact checks</text>
+  <text class="t" x="98" y="395">writes <tspan class="m">results.jsonl</tspan> (question, answer, tool calls, context)</text>
+  <path d="M335 400 L335 418" class="line"/>
+
+  <!-- 4 Python scorer -->
+  <rect class="judge" x="50" y="420" width="570" height="72" rx="12"/>
+  <circle class="num" cx="76" cy="444" r="13"/><text class="n" x="76" y="449">4</text>
+  <text class="h" x="98" y="450">Python scorer: python evals/score.py</text>
+  <text class="t" x="98" y="470">reads results.jsonl, sends each answer to Foundry to grade,</text>
+  <text class="t" x="98" y="487">collects the scores, uploads the run to the Foundry project</text>
+  <path d="M335 492 L335 510" class="line"/>
+
+  <!-- 5 Gate -->
+  <rect class="gate" x="50" y="512" width="570" height="62" rx="12"/>
+  <circle class="num" cx="76" cy="536" r="13"/><text class="n" x="76" y="541">5</text>
+  <text class="h" x="98" y="542">Gate</text>
+  <text class="t" x="98" y="563">fails on any exact-check miss, a quality score under 4/5, or a safety defect</text>
+
+  <!-- Foundry -->
+  <rect class="foundry" x="680" y="244" width="370" height="330" rx="14"/>
+  <text class="h" x="700" y="270">Microsoft Foundry</text>
+  <text class="s" x="700" y="289">debug environment only · same OIDC identity</text>
+
+  <rect class="fbox" x="700" y="336" width="330" height="56" rx="10"/>
+  <text class="hf" x="716" y="358">gpt-5.4-mini deployment</text>
+  <text class="s" x="716" y="378">model under test: the assistant's model</text>
+
+  <rect class="fbox" x="700" y="404" width="330" height="48" rx="10"/>
+  <text class="hf" x="716" y="424">Judge deployment (stronger model)</text>
+  <text class="s" x="716" y="442">groundedness · relevance · similarity · agent</text>
+
+  <rect class="fbox" x="700" y="460" width="330" height="48" rx="10"/>
+  <text class="hf" x="716" y="480">Safety evaluation service</text>
+  <text class="s" x="716" y="498">content safety · indirect attack · protected material</text>
+
+  <rect class="fbox" x="700" y="516" width="330" height="48" rx="10"/>
+  <text class="hf" x="716" y="536">Project: evaluation runs</text>
+  <text class="s" x="716" y="554">stored for comparison in the portal</text>
+
+  <!-- calls to Foundry -->
+  <path d="M622 364 L698 364" class="call"/>
+  <text class="lb" x="632" y="356">asks</text>
+  <path d="M622 440 L698 428" class="call"/>
+  <path d="M622 462 L698 484" class="call"/>
+  <text class="lb" x="634" y="445">grade</text>
+  <path d="M622 482 L698 538" class="send"/>
+  <text class="lb" x="626" y="516">upload</text>
+
+  <!-- Outputs -->
+  <path d="M250 574 L167 618" class="line"/>
+  <path d="M335 574 L422 618" class="line"/>
+  <path d="M420 574 L677 618" class="line"/>
+  <path d="M865 564 L932 618" class="send"/>
+
+  <rect class="out" x="50" y="620" width="235" height="78" rx="12"/>
+  <text class="h" x="68" y="646">PR status check</text>
+  <text class="t" x="68" y="668">✓ / ✗ blocks the merge</text>
+  <text class="s" x="68" y="686">when the gate fails</text>
+
+  <rect class="out" x="305" y="620" width="235" height="78" rx="12"/>
+  <text class="h" x="323" y="646">Report artifact</text>
+  <text class="t" x="323" y="668">results + scores</text>
+  <text class="s" x="323" y="686">JSON and HTML, per run</text>
+
+  <rect class="out" x="560" y="620" width="235" height="78" rx="12"/>
+  <text class="h" x="578" y="646">PR summary</text>
+  <text class="t" x="578" y="668">pass rate, scores,</text>
+  <text class="s" x="578" y="686">failing cases listed</text>
+
+  <rect class="out" x="815" y="620" width="235" height="78" rx="12"/>
+  <text class="h" x="833" y="646">Foundry portal</text>
+  <text class="t" x="833" y="668">compare runs over time</text>
+  <text class="s" x="833" y="686">by prompt and model version</text>
+
+  <!-- Note -->
+  <text class="s" x="50" y="728">Until Foundry is approved: steps 3 and 4 use an OPENAI_API_KEY secret for the assistant's model and the judge;</text>
+  <text class="s" x="50" y="746">the safety evaluators and the portal upload wait for Foundry. GitHub Models was retired on 30 July 2026.</text>
+</svg>

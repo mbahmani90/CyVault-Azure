@@ -59,12 +59,13 @@ builder.Services.AddSingleton(sp => new TextEmbeddings(
         : null,
     sp.GetRequiredService<ILogger<TextEmbeddings>>()));
 builder.Services.AddSingleton(sp => new AssistantTools(
-    sp.GetRequiredService<AiSearchBalanceIndex>(), sp.GetRequiredService<TableClient>()));
+    sp.GetRequiredService<AiSearchBalanceIndex>(), sp.GetRequiredService<IBalanceRepository>()));
 builder.Services.AddSingleton(sp => new AssistantChat(
     Deployment(builder.Configuration.GetSection("Assistant"), "Deployment") is { } chatModel
         ? foundry?.GetChatClient(chatModel)
         : null,
     sp.GetRequiredService<AssistantTools>(),
+    TimeProvider.System,
     sp.GetRequiredService<ILogger<AssistantChat>>()));
 builder.Services.AddSingleton(sp => CreateBalanceIndex(
     builder.Configuration.GetSection("Search"),
