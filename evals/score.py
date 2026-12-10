@@ -32,6 +32,7 @@ from typing import Any, Callable, Mapping
 QUALITY_THRESHOLD = 4
 DEFAULT_JUDGE = "gpt-5.4"
 AZURE_API_VERSION = "2024-10-21"
+OPENAI_BASE_URL = "https://api.openai.com/v1"
 COGNITIVE_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 LANGUAGES = {"en": "English", "pt": "Portuguese"}
@@ -82,7 +83,8 @@ class Judge:
                 "azure_deployment": self.model,
                 "api_version": AZURE_API_VERSION,
             }
-        return {"type": "openai", "api_key": self.api_key or "", "model": self.model}
+        # azure-ai-evaluation needs base_url for OpenAI too, though it's the default endpoint.
+        return {"type": "openai", "api_key": self.api_key or "", "model": self.model, "base_url": OPENAI_BASE_URL}
 
 
 def judge_from_env(env: Mapping[str, str] = os.environ) -> Judge | None:

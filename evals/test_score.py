@@ -53,6 +53,14 @@ class Rows(unittest.TestCase):
             self.assertEqual([], score.load_results(Path(folder) / "missing.jsonl"))
 
 
+class JudgeConfig(unittest.TestCase):
+    def test_the_openai_config_names_its_endpoint(self):
+        config = score.Judge("openai", "gpt-5.4", api_key="key").model_config()
+
+        self.assertEqual("https://api.openai.com/v1", config["base_url"])
+        self.assertEqual("gpt-5.4", config["model"])
+
+
 class Judging(unittest.TestCase):
     def test_the_judge_passes_or_fails_from_its_json_reply(self):
         passing = score.ExpectationJudge(lambda prompt: '{"pass": true, "reason": "declines"}')
