@@ -151,6 +151,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Run tests with coverage
         run: ./gradlew koverXmlReport
+      # coverage.exclusions: the app ships on Android only for now, so iOS code is left out, and so is
+      # code unit tests can't reach: DI wiring, DTOs, and wrappers around Android's own APIs (MSAL,
+      # Keystore, FCM, files, the photo picker). Their bugs show up in the E2E tests instead.
       - uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -165,6 +168,7 @@ jobs:
             -Dsonar.test.inclusions=**/src/*Test/**/*.kt
             -Dsonar.exclusions=**/build/**,iosApp/**,azure-backend/**,amplify-backend/**
             -Dsonar.coverage.jacoco.xmlReportPaths=build/reports/kover/report.xml
+            -Dsonar.coverage.exclusions=**/src/iosMain/**,**/di/**,**/remote/dto/**,androidApp/**,auth/src/androidMain/**,devicekey/src/androidMain/**,push/src/androidMain/**,**/data/local/Android*.kt,**/*.android.kt
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300
 
