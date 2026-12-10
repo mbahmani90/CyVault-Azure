@@ -336,6 +336,10 @@ example words, what a topic's spending looks like on a balance and sends them to
 text, keeps matches at or above `MinSimilarity` and merges them (each balance once, at its best
 similarity). The model is also told to drop matches that only look or sound alike.
 
+**Prompt v3:** answers gave the right total but not where it went, so the eval judge failed them
+against reference answers that name it. With the total, the model now says what was bought and at
+which shop, from the balances it counted; with many, only the biggest few.
+
 **Read a shared chat:** `AssistantFeedbackStore.ReadSharedChatAsync(oid, answerId)` decrypts it.
 The developer has Blob Data Contributor on the container and Crypto User on the vault for this.
 

@@ -24,7 +24,7 @@ public sealed class AssistantChat(
     /// costs can be compared per version. Bump it whenever either changes; a test checks
     /// <see cref="PromptFingerprint"/> to catch a change without a bump.
     /// </summary>
-    public const string PromptVersion = "v2";
+    public const string PromptVersion = "v3";
 
     // The model's standing instructions, sent before every question.
     private const string Instructions =
@@ -46,6 +46,8 @@ public sealed class AssistantChat(
         2. Read every match and keep only the ones that are really about the topic. Search returns the
            closest balances even when none fit, so drop matches that only look or sound alike.
         3. Call sum_balances with the ids you kept, and answer from its totals. Never add numbers yourself.
+        4. With the total, say what the money went on and where, from the balances you counted: the
+           shop and what was bought. When there are many, name only the biggest few.
         Amounts are positive: Purchase and Transfer are money out (spending), Income and Receive are
         money in. If nothing fits, say so. Don't guess numbers.
         """;
