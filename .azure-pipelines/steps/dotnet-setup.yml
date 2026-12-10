@@ -1,0 +1,7 @@
+# Checkout and the .NET SDK shared by every backend job.
+steps:
+  - checkout: self
+  - task: UseDotNet@2
+    displayName: Use .NET 10
+    inputs:
+      version: 10.0.x

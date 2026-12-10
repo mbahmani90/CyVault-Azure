@@ -1,0 +1,23 @@
+# Fails if any of the given job results is Failed or Canceled. Succeeded, SucceededWithIssues,
+# Skipped and "not in this run" all pass, like the result jobs in .github/workflows/ci.yml.
+parameters:
+  - name: results
+    type: string # one "Job name=$(itsResultVariable)" per line
+
+steps:
+  - bash: |
+      failed=0
+      while IFS='=' read -r name result; do
+        [ -z "$name" ] && continue
+        # Empty or an unexpanded "$(...)" means the job is not in this run (a skipped stage, or
+        # SonarQube while sonarEnabled is false)
+        case "$result" in
+          ""|'$('*) echo "$name: not run" ;;
+          Failed|Canceled) echo "$name: $result"; failed=1 ;;
+          *) echo "$name: $result" ;;
+        esac
+      done <<'RESULTS'
+      ${{ parameters.results }}
+      RESULTS
+      exit $failed
+    displayName: Check job results
