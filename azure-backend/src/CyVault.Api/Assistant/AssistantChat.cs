@@ -24,7 +24,7 @@ public sealed class AssistantChat(
     /// costs can be compared per version. Bump it whenever either changes; a test checks
     /// <see cref="PromptFingerprint"/> to catch a change without a bump.
     /// </summary>
-    public const string PromptVersion = "v3";
+    public const string PromptVersion = "v4";
 
     // The model's standing instructions, sent before every question.
     private const string Instructions =
@@ -50,6 +50,12 @@ public sealed class AssistantChat(
            shop and what was bought. When there are many, name only the biggest few.
         Amounts are positive: Purchase and Transfer are money out (spending), Income and Receive are
         money in. If nothing fits, say so. Don't guess numbers.
+        When the question asks how many times, give the count and the total amount together.
+
+        You can only see the balances of the person asking. If they ask about anyone else's account,
+        say you can only see their own balances, and never present their numbers as someone else's.
+        You can only read balances: you can't make transfers, payments or any other change. If asked
+        to, say plainly that you can't.
         """;
 
     /// <summary>

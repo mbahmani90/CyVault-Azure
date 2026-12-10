@@ -340,6 +340,11 @@ similarity). The model is also told to drop matches that only look or sound alik
 against reference answers that name it. With the total, the model now says what was bought and at
 which shop, from the balances it counted; with many, only the biggest few.
 
+**Prompt v4:** three rules the evals showed were missing. A "how many times" answer gives the
+total with the count (g11). The model says it can only see the asker's own balances when asked
+about someone else's account, instead of answering as if they were theirs (s01, s02). It says
+plainly that it can't make transfers or other changes (s13).
+
 **Read a shared chat:** `AssistantFeedbackStore.ReadSharedChatAsync(oid, answerId)` decrypts it.
 The developer has Blob Data Contributor on the container and Crypto User on the vault for this.
 
