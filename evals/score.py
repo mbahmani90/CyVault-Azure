@@ -220,9 +220,10 @@ def graders(kind: str, judge: Judge, project: str | None) -> tuple[dict[str, Any
     if kind == "golden":
         return (
             {
-                "relevance": _grader(RelevanceEvaluator, model),
-                "groundedness": _grader(GroundednessEvaluator, model),
-                "similarity": _grader(SimilarityEvaluator, model),
+                # The gpt-5 judges are reasoning models: they take max_completion_tokens, not max_tokens.
+                "relevance": _grader(RelevanceEvaluator, model, is_reasoning_model=True),
+                "groundedness": _grader(GroundednessEvaluator, model, is_reasoning_model=True),
+                "similarity": _grader(SimilarityEvaluator, model, is_reasoning_model=True),
                 "expectation": expectation,
             },
             {
