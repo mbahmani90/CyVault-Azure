@@ -1,5 +1,6 @@
 package com.cypressit.cyvault.feature.vault.assistant.presentation.mapper
 
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswer
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantUsage
 import com.cypressit.cyvault.feature.vault.assistant.presentation.model.ChatMessageUi
@@ -37,5 +38,17 @@ class ChatMessageMapperTest {
             ChatMessageUi(id = 2, author = ChatMessageUi.Author.User, text = "Fruit?"),
             "Fruit?".toQuestionMessage(id = 2),
         )
+    }
+
+    @Test
+    fun answerWithAnId_canBeRated() {
+        assertEquals(true, AssistantAnswer("12.50 EUR", id = "answer-1").toChatMessage(id = 3).canRate)
+        assertEquals(false, AssistantAnswer("12.50 EUR").toChatMessage(id = 3).canRate)
+    }
+
+    @Test
+    fun ratings_becomeTheirUiState() {
+        assertEquals(ChatMessageUi.RatingUi.Liked, AnswerRating.Like.toRatingUi())
+        assertEquals(ChatMessageUi.RatingUi.Disliked, AnswerRating.Dislike.toRatingUi())
     }
 }

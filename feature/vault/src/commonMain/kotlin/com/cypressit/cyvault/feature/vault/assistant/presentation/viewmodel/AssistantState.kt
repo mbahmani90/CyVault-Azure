@@ -9,7 +9,12 @@ data class AssistantState(
     val question: String = "",
     /** True from sending a question until its answer or error comes back. */
     val isAsking: Boolean = false,
+    /** The disliked answer whose "Share this chat?" dialog is open; null when none is. */
+    val sharePromptFor: Long? = null,
 ) {
+    val showsSharePrompt: Boolean
+        get() = sharePromptFor != null
+
     val isSendEnabled: Boolean
         get() = question.isNotBlank() && question.trim().length <= AssistantQuestion.MAX_LENGTH && !isAsking
 

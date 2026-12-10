@@ -146,4 +146,11 @@
     <string name="assistant_error_timed_out">The assistant took too long. Try again.</string>
     <string name="assistant_error_failed">Couldn't get an answer. Try again.</string>
     <string name="assistant_answer_usage">%1$s tokens · %2$s</string>
+    <string name="assistant_like_description">Good answer</string>
+    <string name="assistant_dislike_description">Bad answer</string>
+    <string name="assistant_share_title">Share this chat?</string>
+    <string name="assistant_share_message">Send this question, its answer and the earlier messages to help us improve the assistant. They are kept encrypted and deleted after 90 days.</string>
+    <string name="assistant_share_confirm">Share</string>
+    <string name="assistant_share_decline">Don't share</string>
+    <string name="assistant_error_rate_failed">Couldn't save your feedback. Try again.</string>
 </resources>

@@ -17,11 +17,14 @@ namespace CyVault.Api.Balance.Data;
 public interface ISemanticBalanceSearch
 {
     /// <summary>
-    /// The user's balances closest in meaning to <paramref name="text"/>, most similar first, at most
-    /// <see cref="AiSearchBalanceIndex.MaxMatches"/>, optionally only between two dates.
+    /// The user's balances closest in meaning to any of <paramref name="texts"/>, each word searched on
+    /// its own and the results merged, most similar first; with no texts, all of them, newest first. At
+    /// most <see cref="AiSearchBalanceIndex.MaxMatches"/>, optionally only between two dates and only of
+    /// the given <paramref name="types"/>.
     /// </summary>
     Task<IReadOnlyList<BalanceSearchDocument>> SearchAsync(
-        string oid, string text, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken);
+        string oid, IReadOnlyList<string> texts, DateTimeOffset? from, DateTimeOffset? to, IReadOnlyCollection<string>? types,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -83,32 +86,79 @@ public sealed class AiSearchBalanceIndex(
     public const double MinSimilarity = 0.30;
 
     /// <summary>
-    /// The user's balances closest in meaning to <paramref name="text"/> ("fruit" finds "banana"),
-    /// most similar first, optionally only between two dates. Always only the user's own: the oid
-    /// filter comes from the token, never from the model.
+    /// The user's balances closest in meaning to any of <paramref name="texts"/> ("fruit" finds
+    /// "banana"), most similar first; with no texts, all of them, newest first ("everything I spent in
+    /// October"). All texts are embedded in one call, then each is its own vector query, so one word
+    /// never blurs another; a balance found by several keeps its best similarity. Optionally only
+    /// between two dates and only of some types. Always only the user's own: the oid filter comes from
+    /// the token, never from the model.
     /// </summary>
     public async Task<IReadOnlyList<BalanceSearchDocument>> SearchAsync(
-        string oid, string text, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken)
+        string oid, IReadOnlyList<string> texts, DateTimeOffset? from, DateTimeOffset? to, IReadOnlyCollection<string>? types,
+        CancellationToken cancellationToken)
     {
         if (search is null) throw new InvalidOperationException("No search service is configured.");
-        var vector = await embeddings.TryEmbedAsync(text, cancellationToken)
-            ?? throw new InvalidOperationException("Couldn't embed the search text.");
 
         var filters = new List<string> { SearchFilter.Create($"oid eq {oid}") };
         if (from is { } start) filters.Add(SearchFilter.Create($"date ge {start}"));
         if (to is { } end) filters.Add(SearchFilter.Create($"date le {end}"));
+        if (types is { Count: > 0 })
+            filters.Add("(" + string.Join(" or ", types.Select(type => SearchFilter.Create($"type eq {type}"))) + ")");
 
-        var options = new SearchOptions
+        var filter = string.Join(" and ", filters);
+        await EnsureIndexAsync(cancellationToken);
+
+        if (texts.Count == 0)
         {
-            Filter = string.Join(" and ", filters),
-            Size = MaxMatches,
-            VectorSearch = new VectorSearchOptions
+            // Without a text every balance the filter lets through is a match.
+            var all = Options(filter);
+            all.OrderBy.Add("date desc");
+            var response = await search.SearchAsync<BalanceSearchDocument>(searchText: null, all, cancellationToken);
+            var matches = new List<BalanceSearchDocument>();
+            await foreach (var result in response.Value.GetResultsAsync()) matches.Add(result.Document);
+            return matches;
+        }
+
+        var vectors = await embeddings.TryEmbedAllAsync(texts, cancellationToken)
+            ?? throw new InvalidOperationException("Couldn't embed the search texts.");
+        var scored = new List<(BalanceSearchDocument Document, double Similarity)>();
+        // One after the other: the Free tier throttles parallel queries.
+        foreach (var vector in vectors)
+        {
+            var options = Options(filter);
+            options.VectorSearch = new VectorSearchOptions
             {
                 // The filter runs first, so the nearest neighbours are all the user's own.
                 FilterMode = VectorFilterMode.PreFilter,
                 Queries = { new VectorizedQuery(vector) { KNearestNeighborsCount = MaxMatches, Fields = { "vector" } } },
-            },
-        };
+            };
+            var response = await search.SearchAsync<BalanceSearchDocument>(searchText: null, options, cancellationToken);
+            await foreach (var result in response.Value.GetResultsAsync())
+            {
+                if (result.Score is { } score) scored.Add((result.Document, SimilarityOf(score)));
+            }
+        }
+        return BestMatches(scored);
+    }
+
+    /// <summary>
+    /// The matches of several vector queries merged: at or above <see cref="MinSimilarity"/>, each
+    /// balance once with its best similarity, most similar first, at most <see cref="MaxMatches"/>.
+    /// </summary>
+    public static IReadOnlyList<BalanceSearchDocument> BestMatches(
+        IEnumerable<(BalanceSearchDocument Document, double Similarity)> scored) =>
+        scored
+            .Where(s => s.Similarity >= MinSimilarity)
+            .GroupBy(s => s.Document.BalanceId)
+            .Select(group => group.MaxBy(s => s.Similarity))
+            .OrderByDescending(s => s.Similarity)
+            .Take(MaxMatches)
+            .Select(s => s.Document)
+            .ToList();
+
+    private static SearchOptions Options(string filter)
+    {
+        var options = new SearchOptions { Filter = filter, Size = MaxMatches };
         options.Select.Add("balanceId");
         options.Select.Add("name");
         options.Select.Add("description");
@@ -116,15 +166,7 @@ public sealed class AiSearchBalanceIndex(
         options.Select.Add("currency");
         options.Select.Add("type");
         options.Select.Add("date");
-
-        await EnsureIndexAsync(cancellationToken);
-        var response = await search.SearchAsync<BalanceSearchDocument>(searchText: null, options, cancellationToken);
-        var matches = new List<BalanceSearchDocument>();
-        await foreach (var result in response.Value.GetResultsAsync())
-        {
-            if (result.Score is { } score && SimilarityOf(score) >= MinSimilarity) matches.Add(result.Document);
-        }
-        return matches;
+        return options;
     }
 
     // For cosine, AI Search scores a vector match as 1 / (1 + distance), with distance = 1 - similarity.

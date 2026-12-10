@@ -183,6 +183,21 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
+        "query": "traces\n| where timestamp {TimeRange}\n| where customDimensions.CategoryName == \"CyVault.Api.Assistant.AssistantFeedbackStore\"\n| where message startswith \"Assistant feedback\"\n| extend Rating = tostring(customDimensions.Rating),\n    Model = tostring(customDimensions.Model),\n    Prompt = tostring(customDimensions.PromptVersion),\n    Shared = tostring(customDimensions.Shared) =~ \"true\"\n| summarize Likes = countif(Rating == \"up\"), Dislikes = countif(Rating == \"down\"),\n    [\"Shared chats\"] = countif(Shared) by Prompt, Model\n| extend [\"Dislike %\"] = round(100.0 * Dislikes / (Likes + Dislikes), 1)\n| order by Prompt desc, Model asc",
+        "size": 0,
+        "title": "Likes and dislikes per prompt version (a re-rated answer counts each time)",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table"
+      },
+      "name": "feedback-by-prompt",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
         "query": "let usage = traces\n| where timestamp {TimeRange}\n| where customDimensions.CategoryName == \"CyVault.Api.Assistant.AssistantFunctions\"\n| where message startswith \"Assistant usage\"\n| extend Model = tostring(customDimensions.Model),\n    User = tostring(customDimensions.ObjectId),\n    ModelCalls = toint(customDimensions.ModelCalls),\n    Input = toint(customDimensions.InputTokens),\n    Cached = coalesce(toint(customDimensions.CachedInputTokens), 0),\n    Output = toint(customDimensions.OutputTokens),\n    Cost = todouble(customDimensions.Cost),\n    Currency = tostring(customDimensions.Currency);\nusage\n| project timestamp, User, Model, ModelCalls, Input, Cached, Output, Total = Input + Output, Cost, Currency\n| order by timestamp desc\n| take 50",
         "size": 0,
         "title": "Latest answers",

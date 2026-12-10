@@ -41,7 +41,7 @@ public sealed class InMemoryBalanceRepository(IReadOnlyList<BalanceRecord> balan
 }
 
 /// <summary>
-/// AI Search's vector query, in memory: the same embedding model, the same owner and date filters,
+/// AI Search's vector query, in memory: the same embedding model, the same owner, date and type filters,
 /// the same similarity cut-off and match limit. Vectors are cached for the whole run, so each text
 /// is embedded once.
 /// </summary>
@@ -51,25 +51,35 @@ public sealed class InMemorySemanticSearch(IReadOnlyList<BalanceRecord> balances
     private static readonly ConcurrentDictionary<string, Lazy<Task<float[]>>> Vectors = new();
 
     public async Task<IReadOnlyList<BalanceSearchDocument>> SearchAsync(
-        string oid, string text, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken)
+        string oid, IReadOnlyList<string> texts, DateTimeOffset? from, DateTimeOffset? to, IReadOnlyCollection<string>? types,
+        CancellationToken cancellationToken)
     {
-        var query = await VectorOfAsync(text, cancellationToken);
-
         var candidates = balances.Where(b =>
-            b.Oid == oid && (from is null || b.Date >= from) && (to is null || b.Date <= to));
-        var scored = new List<(BalanceRecord Balance, float[] Vector, double Similarity)>();
-        foreach (var balance in candidates)
+            b.Oid == oid && (from is null || b.Date >= from) && (to is null || b.Date <= to) &&
+            (types is not { Count: > 0 } || types.Contains(b.Type)));
+
+        // Without a text, every balance the filters let through, newest first.
+        if (texts.Count == 0)
         {
-            var vector = await VectorOfAsync($"{balance.Name}\n{balance.Description}".Trim(), cancellationToken);
-            scored.Add((balance, vector, Cosine(query, vector)));
+            return candidates
+                .OrderByDescending(b => b.Date)
+                .Take(AiSearchBalanceIndex.MaxMatches)
+                .Select(b => BalanceSearchMapper.ToDocument(b, null))
+                .ToList();
         }
 
-        return scored
-            .Where(s => s.Similarity >= AiSearchBalanceIndex.MinSimilarity)
-            .OrderByDescending(s => s.Similarity)
-            .Take(AiSearchBalanceIndex.MaxMatches)
-            .Select(s => BalanceSearchMapper.ToDocument(s.Balance, s.Vector))
-            .ToList();
+        // Each text on its own, merged as AI Search's results are: each balance once, at its best.
+        var scored = new List<(BalanceSearchDocument Document, double Similarity)>();
+        foreach (var text in texts)
+        {
+            var query = await VectorOfAsync(text, cancellationToken);
+            foreach (var balance in candidates)
+            {
+                var vector = await VectorOfAsync($"{balance.Name}\n{balance.Description}".Trim(), cancellationToken);
+                scored.Add((BalanceSearchMapper.ToDocument(balance, vector), Cosine(query, vector)));
+            }
+        }
+        return AiSearchBalanceIndex.BestMatches(scored);
     }
 
     private async Task<float[]> VectorOfAsync(string text, CancellationToken cancellationToken)

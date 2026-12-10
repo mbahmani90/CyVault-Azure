@@ -1,6 +1,8 @@
 package com.cypressit.cyvault.feature.vault.assistant.data.remote
 
+import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantFeedbackRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantRequestDto
+import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.SharedChatDto
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.fake.FakeAuthClient
@@ -87,5 +89,34 @@ class AssistantApiServiceTest {
             api { respond("", HttpStatusCode.BadGateway) }.ask(AssistantRequestDto("Fruit?"))
         }
         assertEquals("Assistant request failed (502)", error.message)
+    }
+
+    @Test
+    fun rate_postsTheFeedbackWithABalanceScopeToken() = runTest {
+        api { respond("", HttpStatusCode.NoContent) }.rate(
+            AssistantFeedbackRequestDto(
+                answerId = "answer-1",
+                rating = "down",
+                sharedChat = SharedChatDto(question = "October?", answer = "12 EUR."),
+            ),
+        )
+
+        val request = requests.single()
+        assertEquals(HttpMethod.Post, request.method)
+        assertEquals("https://api.test/api/me/assistant/feedback", request.url.toString())
+        assertEquals("Bearer test-token", request.headers[HttpHeaders.Authorization])
+        assertEquals(listOf(listOf("api://test-api/Balance.ReadWrite")), authClient.requestedScopes)
+        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+        assertEquals("answer-1", body.getValue("answerId").jsonPrimitive.content)
+        assertEquals("down", body.getValue("rating").jsonPrimitive.content)
+        assertEquals("October?", body.getValue("sharedChat").jsonObject.getValue("question").jsonPrimitive.content)
+    }
+
+    @Test
+    fun rate_notFound_throws() = runTest {
+        val error = assertFailsWith<Exception> {
+            api { respond("", HttpStatusCode.NotFound) }.rate(AssistantFeedbackRequestDto("answer-1", "up"))
+        }
+        assertEquals("Assistant feedback failed (404)", error.message)
     }
 }

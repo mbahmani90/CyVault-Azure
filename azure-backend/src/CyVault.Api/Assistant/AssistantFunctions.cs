@@ -26,6 +26,12 @@ public sealed class AssistantFunctions(
 {
     public const int MaxQuestionLength = 1000;
 
+    /// <summary>Most earlier turns sent with a question; the app sends 6.</summary>
+    public const int MaxHistoryTurns = 10;
+
+    /// <summary>Longest earlier answer sent back with a question.</summary>
+    public const int MaxHistoryAnswerLength = 4000;
+
     [Function("PostAssistant")]
     public async Task<IActionResult> Ask(
         [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "me/assistant")] HttpRequest req,
@@ -43,31 +49,43 @@ public sealed class AssistantFunctions(
         }
         catch (JsonException)
         {
-            return new BadRequestObjectResult("The body must be JSON: { \"question\" }.");
+            return new BadRequestObjectResult("The body must be JSON: { \"question\", \"history\" }.");
         }
 
         var question = body?.Question?.Trim();
         if (string.IsNullOrEmpty(question) || question.Length > MaxQuestionLength)
             return new BadRequestObjectResult($"question must be 1-{MaxQuestionLength} characters.");
 
+        var history = body!.History ?? [];
+        if (history.Count > MaxHistoryTurns)
+            return new BadRequestObjectResult($"history may have at most {MaxHistoryTurns} turns.");
+        if (history.Any(turn =>
+                string.IsNullOrWhiteSpace(turn?.Question) || turn.Question.Length > MaxQuestionLength ||
+                string.IsNullOrWhiteSpace(turn.Answer) || turn.Answer.Length > MaxHistoryAnswerLength))
+            return new BadRequestObjectResult(
+                $"Each history turn needs a question of 1-{MaxQuestionLength} and an answer of 1-{MaxHistoryAnswerLength} characters.");
+
+        var turns = history.Select(turn => new AssistantTurn(turn.Question!.Trim(), turn.Answer!.Trim())).ToList();
+
         if (!chat.IsConfigured)
             return new ObjectResult("The assistant isn't set up here.") { StatusCode = StatusCodes.Status503ServiceUnavailable };
 
         try
         {
-            var reply = await chat.AskAsync(caller.ObjectId!, question, cancellationToken);
+            var reply = await chat.AskAsync(caller.ObjectId!, question, turns, cancellationToken);
             var cost = pricing.CostOf(reply.Usage);
-            await usageLog.SaveAsync(
-                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, cost, pricing.Currency, cancellationToken);
+            var answerId = await usageLog.SaveAsync(
+                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, AssistantChat.PromptVersion, cost, pricing.Currency,
+                cancellationToken);
             // One line per answer with every number as its own field: the assistant workbook in
             // Application Insights charts these (infra/workbooks/assistant.workbook.json).
             logger.LogInformation(
-                "Assistant usage for {ObjectId}: {Model}, {ModelCalls} model calls, {InputTokens} input " +
-                "({CachedInputTokens} cached) and {OutputTokens} output tokens, cost {Cost} {Currency}",
-                caller.ObjectId, reply.Usage.Model, reply.Usage.ModelCalls, reply.Usage.InputTokens,
+                "Assistant usage for {ObjectId}: {Model}, prompt {PromptVersion}, {ModelCalls} model calls, " +
+                "{InputTokens} input ({CachedInputTokens} cached) and {OutputTokens} output tokens, cost {Cost} {Currency}",
+                caller.ObjectId, reply.Usage.Model, AssistantChat.PromptVersion, reply.Usage.ModelCalls, reply.Usage.InputTokens,
                 reply.Usage.CachedInputTokens, reply.Usage.OutputTokens, cost, pricing.Currency);
             return new OkObjectResult(new AssistantResponse(
-                reply.Answer, AssistantUsageMapper.ToResponse(reply.Usage, cost, pricing.Currency)));
+                reply.Answer, answerId, AssistantUsageMapper.ToResponse(reply.Usage, cost, pricing.Currency)));
         }
         // Still busy after the SDK's own retries: the user can ask again shortly.
         catch (ClientResultException e) when (e.Status == StatusCodes.Status429TooManyRequests)
@@ -99,11 +117,21 @@ public sealed class AssistantFunctions(
     }
 }
 
-/// <summary>What the client sends: the user's question.</summary>
-public sealed record AssistantRequest(string? Question);
+/// <summary>
+/// What the client sends: the user's question and the earlier turns of the conversation, oldest
+/// first, so a follow-up like "what about October?" makes sense. The turns come from the client, so
+/// they only steer the model: every tool still reads the caller's own data only.
+/// </summary>
+public sealed record AssistantRequest(string? Question, IReadOnlyList<AssistantTurn>? History = null);
 
-/// <summary>What the API returns: the assistant's answer and what it used.</summary>
-public sealed record AssistantResponse(string Answer, AssistantUsageResponse Usage);
+/// <summary>One earlier question and the answer it got.</summary>
+public sealed record AssistantTurn(string? Question, string? Answer);
+
+/// <summary>
+/// What the API returns: the assistant's answer, its id for rating it (null when its usage row
+/// couldn't be saved), and what it used.
+/// </summary>
+public sealed record AssistantResponse(string Answer, string? AnswerId, AssistantUsageResponse Usage);
 
 /// <summary>The tokens one answer used and what they cost. Cached input tokens are part of the input tokens.</summary>
 public sealed record AssistantUsageResponse(

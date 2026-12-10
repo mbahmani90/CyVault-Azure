@@ -23,7 +23,10 @@ var deviceTableName = 'devices'
 var challengeTableName = 'challenges'
 var pushTokenTableName = 'pushtokens'
 var assistantUsageTableName = 'assistantusage'
+var assistantFeedbackTableName = 'assistantfeedback'
+var assistantFeedbackContainerName = 'assistantfeedback'
 var cardKeyName = 'card-key'
+var feedbackKeyName = 'feedback-key'
 var deploymentContainerName = 'app-package'
 var assistantModelName = 'gpt-5.4-mini'
 var assistantModelVersion = '2026-03-17'
@@ -151,6 +154,39 @@ resource avatarStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
       name: avatarContainerName
       properties: { publicAccess: 'None' }
     }
+
+    // Chats users shared with a dislike of an answer, encrypted with feedback-key, one blob per
+    // answer at assistantfeedback/{oid}/{answerId}.json. Deleted after 90 days (managementPolicies).
+    resource assistantFeedback 'containers' = {
+      name: assistantFeedbackContainerName
+      properties: { publicAccess: 'None' }
+    }
+  }
+
+  // Shared chats are kept only as long as needed to turn them into eval cases.
+  resource lifecycle 'managementPolicies' = {
+    name: 'default'
+    properties: {
+      policy: {
+        rules: [
+          {
+            name: 'delete-shared-assistant-chats'
+            enabled: true
+            type: 'Lifecycle'
+            definition: {
+              filters: {
+                blobTypes: ['blockBlob']
+                prefixMatch: ['${assistantFeedbackContainerName}/']
+              }
+              actions: {
+                baseBlob: { delete: { daysAfterModificationGreaterThan: 90 } }
+              }
+            }
+          }
+        ]
+      }
+    }
+    dependsOn: [blobs::assistantFeedback]
   }
 
   resource tableService 'tableServices' = {
@@ -184,9 +220,14 @@ resource avatarStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
       name: pushTokenTableName
     }
 
-    // One row per assistant answer: its tokens and cost.
+    // One row per assistant answer: its tokens, cost and prompt version.
     resource assistantUsage 'tables' = {
       name: assistantUsageTableName
+    }
+
+    // One row per rated answer: like or dislike, and whether the chat was shared.
+    resource assistantFeedback 'tables' = {
+      name: assistantFeedbackTableName
     }
   }
 }
@@ -211,6 +252,16 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   // vault to unwrap.
   resource cardKey 'keys' = {
     name: cardKeyName
+    properties: {
+      kty: 'RSA'
+      keySize: 2048
+      keyOps: ['wrapKey', 'unwrapKey']
+    }
+  }
+
+  // Wraps the data key of each chat shared with assistant feedback, as card-key does for cards.
+  resource feedbackKey 'keys' = {
+    name: feedbackKeyName
     properties: {
       kty: 'RSA'
       keySize: 2048
@@ -376,8 +427,13 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       PushTokenStorage__TableName: pushTokenTableName
       AssistantUsageStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
       AssistantUsageStorage__TableName: assistantUsageTableName
+      AssistantFeedbackStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
+      AssistantFeedbackStorage__TableName: assistantFeedbackTableName
+      AssistantFeedbackStorage__BlobServiceUri: avatarStorage.properties.primaryEndpoints.blob
+      AssistantFeedbackStorage__ContainerName: assistantFeedbackContainerName
       // Without a version, so new cards are always wrapped with card-key's current version.
       CardEncryption__KeyId: keyVault::cardKey.properties.keyUri
+      FeedbackEncryption__KeyId: keyVault::feedbackKey.properties.keyUri
       // Pushes through FCM: Google trusts this Function's identity through workload identity
       // federation (pool "azure", provider "cyvault"), so no Google key is stored.
       Push__ProjectId: googleProjectId
@@ -628,6 +684,49 @@ resource developerAssistantUsageContributor 'Microsoft.Authorization/roleAssignm
   scope: avatarStorage::tableService::assistantUsage
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+// The Function may read and write the assistantfeedback table: likes and dislikes of answers.
+resource assistantFeedbackTableContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(avatarStorage::tableService::assistantFeedback.id, functionApp.id, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::assistantFeedback
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource developerAssistantFeedbackTableContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(avatarStorage::tableService::assistantFeedback.id, principalId, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::assistantFeedback
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+// The Function may read and write blobs in the assistantfeedback container only: shared chats.
+resource assistantFeedbackBlobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(avatarStorage::blobs::assistantFeedback.id, functionApp.id, roles.storageBlobDataContributor)
+  scope: avatarStorage::blobs::assistantFeedback
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageBlobDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Lets the developer read shared chats to turn them into eval cases.
+resource developerAssistantFeedbackBlobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(avatarStorage::blobs::assistantFeedback.id, principalId, roles.storageBlobDataContributor)
+  scope: avatarStorage::blobs::assistantFeedback
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageBlobDataContributor)
     principalId: principalId
     principalType: 'User'
   }

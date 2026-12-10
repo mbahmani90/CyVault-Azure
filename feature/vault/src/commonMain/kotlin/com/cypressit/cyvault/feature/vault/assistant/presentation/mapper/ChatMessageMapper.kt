@@ -1,5 +1,6 @@
 package com.cypressit.cyvault.feature.vault.assistant.presentation.mapper
 
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswer
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantUsage
 import com.cypressit.cyvault.feature.vault.assistant.presentation.model.ChatMessageUi
@@ -15,6 +16,7 @@ fun AssistantAnswer.toChatMessage(id: Long): ChatMessageUi {
         text = styled.text,
         bold = styled.bold,
         usage = usage?.toUsageUi(),
+        canRate = this.id != null,
     )
 }
 
@@ -33,4 +35,9 @@ private fun Int.grouped(): String =
 private fun Double.fmt4dp(): String {
     val scaled = round(this * 10_000).toLong()
     return "${scaled / 10_000}.${(abs(scaled % 10_000)).toString().padStart(4, '0')}"
+}
+
+fun AnswerRating.toRatingUi(): ChatMessageUi.RatingUi = when (this) {
+    AnswerRating.Like -> ChatMessageUi.RatingUi.Liked
+    AnswerRating.Dislike -> ChatMessageUi.RatingUi.Disliked
 }

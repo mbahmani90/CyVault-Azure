@@ -3,12 +3,18 @@ package com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cypressit.cyvault.core.presentation.MviViewModel
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantQuestion
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
 import com.cypressit.cyvault.feature.vault.assistant.presentation.mapper.toChatMessage
 import com.cypressit.cyvault.feature.vault.assistant.presentation.mapper.toQuestionMessage
+import com.cypressit.cyvault.feature.vault.assistant.presentation.mapper.toRatingUi
+import com.cypressit.cyvault.feature.vault.assistant.presentation.model.ChatMessageUi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,10 +26,13 @@ import kotlinx.coroutines.launch
 
 /**
  * The assistant tab: the user asks about their money and the answers appear as a conversation.
- * Each question goes to the API on its own; the API doesn't see the earlier ones.
+ * Each question goes to the API with the earlier turns, so follow-ups like "what about October?" work.
+ * Each answer can be liked or disliked; with a dislike, the user may share the chat to help improve
+ * the assistant.
  */
 class AssistantViewModel(
     private val askAssistant: AskAssistantUseCase,
+    private val rateAnswer: RateAnswerUseCase,
 ) : ViewModel(), MviViewModel<AssistantState, AssistantIntent, AssistantEffect> {
 
     private val _state = MutableStateFlow(AssistantState())
@@ -34,6 +43,15 @@ class AssistantViewModel(
 
     private var nextMessageId = 0L
 
+    /** The answered questions so far, oldest first, as the API should see them. */
+    private val history = mutableListOf<AssistantTurn>()
+
+    /** What each rateable answer's message needs to be rated or shared, by message id. */
+    private val rateable = mutableMapOf<Long, RateableAnswer>()
+
+    /** The rating the answer with the open share dialog had before the dislike, to go back to on failure. */
+    private var ratingBeforeDislike: ChatMessageUi.RatingUi? = null
+
     override fun onIntent(intent: AssistantIntent) {
         when (intent) {
             // Capped as typed, so the API's length limit is never the reason a question fails.
@@ -41,6 +59,61 @@ class AssistantViewModel(
                 _state.update { it.copy(question = intent.value.take(AssistantQuestion.MAX_LENGTH)) }
             AssistantIntent.SendQuestion -> ask(_state.value.question)
             is AssistantIntent.SuggestionClicked -> ask(intent.question)
+            is AssistantIntent.LikeAnswer -> like(intent.messageId)
+            is AssistantIntent.DislikeAnswer -> dislike(intent.messageId)
+            is AssistantIntent.ShareChatAnswered -> shareAnswered(intent.share)
+        }
+    }
+
+    private fun like(messageId: Long) {
+        val answer = rateable[messageId] ?: return
+        val previous = ratingOf(messageId)
+        if (previous == ChatMessageUi.RatingUi.Liked || _state.value.showsSharePrompt) return
+        setRating(messageId, ChatMessageUi.RatingUi.Liked)
+        send(messageId, answer.id, AnswerRating.Like, sharedChat = null, previous = previous)
+    }
+
+    /** Shows the dislike at once and asks whether to share the chat; it's saved once the user answers. */
+    private fun dislike(messageId: Long) {
+        if (messageId !in rateable || _state.value.showsSharePrompt) return
+        val previous = ratingOf(messageId)
+        if (previous == ChatMessageUi.RatingUi.Disliked) return
+        ratingBeforeDislike = previous
+        setRating(messageId, ChatMessageUi.RatingUi.Disliked)
+        _state.update { it.copy(sharePromptFor = messageId) }
+    }
+
+    private fun shareAnswered(share: Boolean) {
+        val messageId = _state.value.sharePromptFor ?: return
+        _state.update { it.copy(sharePromptFor = null) }
+        val answer = rateable[messageId] ?: return
+        val chat = if (share) SharedChat(answer.history, answer.question, answer.text) else null
+        send(messageId, answer.id, AnswerRating.Dislike, chat, previous = ratingBeforeDislike)
+        ratingBeforeDislike = null
+    }
+
+    private fun send(
+        messageId: Long,
+        answerId: String,
+        rating: AnswerRating,
+        sharedChat: SharedChat?,
+        previous: ChatMessageUi.RatingUi?,
+    ) {
+        viewModelScope.launch {
+            rateAnswer(answerId, rating, sharedChat).onFailure {
+                // Back as it was, unless the user has rated it again since.
+                if (ratingOf(messageId) == rating.toRatingUi()) setRating(messageId, previous)
+                _effect.send(AssistantEffect.RateFailed)
+            }
+        }
+    }
+
+    private fun ratingOf(messageId: Long): ChatMessageUi.RatingUi? =
+        _state.value.messages.firstOrNull { it.id == messageId }?.rating
+
+    private fun setRating(messageId: Long, rating: ChatMessageUi.RatingUi?) {
+        _state.update { state ->
+            state.copy(messages = state.messages.map { if (it.id == messageId) it.copy(rating = rating) else it })
         }
     }
 
@@ -52,14 +125,13 @@ class AssistantViewModel(
         _state.update { it.copy(messages = it.messages + questionMessage, question = "", isAsking = true) }
 
         viewModelScope.launch {
-            askAssistant(question)
+            val sentHistory = history.toList()
+            askAssistant(question, sentHistory)
                 .onSuccess { answer ->
-                    _state.update {
-                        it.copy(
-                            messages = it.messages + answer.toChatMessage(nextMessageId++),
-                            isAsking = false,
-                        )
-                    }
+                    history += AssistantTurn(question, answer.text)
+                    val message = answer.toChatMessage(nextMessageId++)
+                    answer.id?.let { rateable[message.id] = RateableAnswer(it, sentHistory, question, answer.text) }
+                    _state.update { it.copy(messages = it.messages + message, isAsking = false) }
                 }
                 .onFailure { error ->
                     // The question leaves the conversation and goes back to the field, unless the
@@ -81,3 +153,11 @@ class AssistantViewModel(
         }
     }
 }
+
+/** An answer's id, and the chat that led to it: the history sent with its question, the question and the answer. */
+private data class RateableAnswer(
+    val id: String,
+    val history: List<AssistantTurn>,
+    val question: String,
+    val text: String,
+)

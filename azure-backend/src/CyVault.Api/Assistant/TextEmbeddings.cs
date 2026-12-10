@@ -29,4 +29,24 @@ public sealed class TextEmbeddings(EmbeddingClient? client, ILogger<TextEmbeddin
             return null;
         }
     }
+
+    /// <summary>
+    /// One vector per text, in the same order, from a single call to the model; null when no model
+    /// is configured or the call fails.
+    /// </summary>
+    public async Task<IReadOnlyList<float[]>?> TryEmbedAllAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken)
+    {
+        if (client is null || texts.Count == 0 || texts.Any(string.IsNullOrWhiteSpace)) return null;
+
+        try
+        {
+            var embeddings = await client.GenerateEmbeddingsAsync(texts, cancellationToken: cancellationToken);
+            return embeddings.Value.OrderBy(e => e.Index).Select(e => e.ToFloats().ToArray()).ToList();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Couldn't embed {Count} texts", texts.Count);
+            return null;
+        }
+    }
 }

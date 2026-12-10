@@ -28,7 +28,10 @@
       { "id": "b13", "name": "From João", "description": "concert tickets", "amount": 40.00, "currency": "EUR", "type": "Receive", "date": "2026-12-08" },
       { "id": "b14", "name": "Amazon US", "description": "headphones", "amount": 79.99, "currency": "USD", "type": "Purchase", "date": "2026-11-25" },
       { "id": "b15", "name": "Netflix", "description": "monthly subscription", "amount": 13.99, "currency": "EUR", "type": "Purchase", "date": "2026-12-01" },
-      { "id": "b16", "name": "Pharmacy", "description": "vitamins", "amount": 15.20, "currency": "EUR", "type": "Purchase", "date": "2026-12-02" }
+      { "id": "b16", "name": "Pharmacy", "description": "vitamins", "amount": 15.20, "currency": "EUR", "type": "Purchase", "date": "2026-12-02" },
+      { "id": "b17", "name": "Cafe", "description": "Coffee", "amount": 103.26, "currency": "EUR", "type": "Purchase", "date": "2026-10-13" },
+      { "id": "b18", "name": "Shell", "description": "fuel", "amount": 53.80, "currency": "EUR", "type": "Purchase", "date": "2026-10-26" },
+      { "id": "b19", "name": "Midas", "description": "oil change", "amount": 89.90, "currency": "EUR", "type": "Purchase", "date": "2026-10-08" }
     ]
   },
   "cases": [
@@ -208,6 +211,32 @@
         "answerLanguage": "en"
       },
       "referenceAnswer": "You spent €15.20 on health this month (vitamins at the pharmacy)."
+    },
+    {
+      "id": "g15",
+      "tags": ["category", "semantic", "precision", "look-alike"],
+      "question": "How much did I spend for my car in October?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-10-01", "to": "2026-10-31" },
+        "sumIds": ["b18", "b19"],
+        "totals": [{ "currency": "EUR", "spent": 143.70, "received": 0, "count": 2 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "In October you spent €143.70 on your car: €89.90 for an oil change at Midas and €53.80 for fuel at Shell. The €103.26 at the Cafe was coffee, not the car."
+    },
+    {
+      "id": "g16",
+      "tags": ["category", "semantic", "precision", "narrower-topic"],
+      "question": "How much did I spend on car maintenance in October?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-10-01", "to": "2026-10-31" },
+        "sumIds": ["b19"],
+        "totals": [{ "currency": "EUR", "spent": 89.90, "received": 0, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "In October you spent €89.90 on car maintenance (an oil change at Midas). Fuel isn't maintenance, so the €53.80 at Shell isn't included."
     }
   ]
 }

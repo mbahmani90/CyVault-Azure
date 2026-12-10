@@ -1,9 +1,13 @@
 package com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel
 
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantQuestion
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
 import com.cypressit.cyvault.feature.vault.assistant.presentation.model.ChatMessageUi
 import com.cypressit.cyvault.feature.vault.fake.FakeAssistantRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -20,6 +24,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class) // setMain, resetMain, advanceUntilIdle
@@ -32,7 +37,7 @@ class AssistantViewModelTest {
 
     @AfterTest fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel() = AssistantViewModel(AskAssistantUseCase(repository))
+    private fun viewModel() = AssistantViewModel(AskAssistantUseCase(repository), RateAnswerUseCase(repository))
 
     private fun AssistantViewModel.send(question: String) {
         onIntent(AssistantIntent.QuestionChanged(question))
@@ -73,6 +78,35 @@ class AssistantViewModelTest {
         assertEquals(repository.answer, answered.messages.last().text)
         assertFalse(answered.isAsking)
         assertEquals(listOf("Fruit this month?"), repository.questions)
+    }
+
+    @Test
+    fun followUp_carriesTheEarlierTurns() = runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.send("How much did I spend in September?")
+        advanceUntilIdle()
+        viewModel.send("What about October?")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(emptyList(), listOf(AssistantTurn("How much did I spend in September?", repository.answer))),
+            repository.histories,
+        )
+    }
+
+    @Test
+    fun failedQuestion_isNotInTheHistory() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        repository.error = AssistantBusyException()
+        viewModel.send("September?")
+        advanceUntilIdle()
+
+        repository.error = null
+        viewModel.onIntent(AssistantIntent.SuggestionClicked("October?"))
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), repository.histories.last())
     }
 
     @Test
@@ -173,5 +207,126 @@ class AssistantViewModelTest {
         advanceUntilIdle()
 
         assertEquals("Car?", viewModel.state.value.question)
+    }
+
+    private fun AssistantViewModel.answerId(index: Int = 0): Long =
+        state.value.messages.filter { it.author == ChatMessageUi.Author.Assistant }[index].id
+
+    private fun AssistantViewModel.ratingOf(messageId: Long): ChatMessageUi.RatingUi? =
+        state.value.messages.single { it.id == messageId }.rating
+
+    @Test
+    fun answerWithAnId_canBeRated_andOneWithout_cannot() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.send("Fruit?")
+        advanceUntilIdle()
+        repository.answersHaveIds = false
+        viewModel.send("Car?")
+        advanceUntilIdle()
+
+        val answers = viewModel.state.value.messages.filter { it.author == ChatMessageUi.Author.Assistant }
+        assertEquals(listOf(true, false), answers.map { it.canRate })
+        assertTrue(viewModel.state.value.messages.filter { it.author == ChatMessageUi.Author.User }.none { it.canRate })
+    }
+
+    @Test
+    fun like_isShownAndSaved() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.send("Fruit?")
+        advanceUntilIdle()
+
+        viewModel.onIntent(AssistantIntent.LikeAnswer(viewModel.answerId()))
+        advanceUntilIdle()
+
+        assertEquals(ChatMessageUi.RatingUi.Liked, viewModel.ratingOf(viewModel.answerId()))
+        assertEquals(listOf(FakeAssistantRepository.Rating("answer-1", AnswerRating.Like, null)), repository.ratings)
+        assertFalse(viewModel.state.value.showsSharePrompt)
+    }
+
+    @Test
+    fun secondLike_isNotSentAgain() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.send("Fruit?")
+        advanceUntilIdle()
+
+        viewModel.onIntent(AssistantIntent.LikeAnswer(viewModel.answerId()))
+        viewModel.onIntent(AssistantIntent.LikeAnswer(viewModel.answerId()))
+        advanceUntilIdle()
+
+        assertEquals(1, repository.ratings.size)
+    }
+
+    @Test
+    fun dislike_asksToShare_andSendsNothingYet() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.send("Fruit?")
+        advanceUntilIdle()
+
+        viewModel.onIntent(AssistantIntent.DislikeAnswer(viewModel.answerId()))
+        advanceUntilIdle()
+
+        assertEquals(viewModel.answerId(), viewModel.state.value.sharePromptFor)
+        assertEquals(ChatMessageUi.RatingUi.Disliked, viewModel.ratingOf(viewModel.answerId()))
+        assertTrue(repository.ratings.isEmpty())
+    }
+
+    @Test
+    fun dislike_shared_sendsTheChatAsTheQuestionWasAsked() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.send("September?")
+        advanceUntilIdle()
+        viewModel.send("What about October?")
+        advanceUntilIdle()
+
+        viewModel.onIntent(AssistantIntent.DislikeAnswer(viewModel.answerId(index = 1)))
+        viewModel.onIntent(AssistantIntent.ShareChatAnswered(share = true))
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.value.sharePromptFor)
+        assertEquals(
+            listOf(
+                FakeAssistantRepository.Rating(
+                    "answer-2",
+                    AnswerRating.Dislike,
+                    SharedChat(
+                        history = listOf(AssistantTurn("September?", repository.answer)),
+                        question = "What about October?",
+                        answer = repository.answer,
+                    ),
+                ),
+            ),
+            repository.ratings,
+        )
+    }
+
+    @Test
+    fun dislike_notShared_sendsOnlyTheDislike() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.send("Fruit?")
+        advanceUntilIdle()
+
+        viewModel.onIntent(AssistantIntent.DislikeAnswer(viewModel.answerId()))
+        viewModel.onIntent(AssistantIntent.ShareChatAnswered(share = false))
+        advanceUntilIdle()
+
+        assertEquals(listOf(FakeAssistantRepository.Rating("answer-1", AnswerRating.Dislike, null)), repository.ratings)
+        assertEquals(ChatMessageUi.RatingUi.Disliked, viewModel.ratingOf(viewModel.answerId()))
+    }
+
+    @Test
+    fun failedRating_goesBackToThePreviousOne_andReportsIt() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.send("Fruit?")
+        advanceUntilIdle()
+        viewModel.onIntent(AssistantIntent.LikeAnswer(viewModel.answerId()))
+        advanceUntilIdle()
+
+        repository.rateError = IllegalStateException("offline")
+        viewModel.onIntent(AssistantIntent.DislikeAnswer(viewModel.answerId()))
+        viewModel.onIntent(AssistantIntent.ShareChatAnswered(share = false))
+        advanceUntilIdle()
+
+        assertEquals(ChatMessageUi.RatingUi.Liked, viewModel.ratingOf(viewModel.answerId()))
+        assertEquals(AssistantEffect.RateFailed, viewModel.effect.first())
     }
 }

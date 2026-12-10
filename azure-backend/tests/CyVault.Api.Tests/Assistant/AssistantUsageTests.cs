@@ -49,13 +49,24 @@ public sealed class AssistantUsageTests
     public void A_later_answer_gets_a_row_key_that_sorts_first()
     {
         var usage = new AssistantUsage("m", 1, 10, 0, 5);
-        var earlier = AssistantUsageMapper.ToEntity("user-1", new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), usage, 0.001m, "USD");
-        var later = AssistantUsageMapper.ToEntity("user-1", new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero), usage, 0.001m, "USD");
+        var earlier = AssistantUsageMapper.ToEntity("user-1", new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), usage, "v1", 0.001m, "USD");
+        var later = AssistantUsageMapper.ToEntity("user-1", new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero), usage, "v1", 0.001m, "USD");
 
         Assert.Equal("user-1", later.PartitionKey);
         Assert.True(string.CompareOrdinal(later.RowKey, earlier.RowKey) < 0);
         Assert.Equal("0.001", later.Cost);
         Assert.Equal(15, later.TotalTokens);
+        Assert.Equal("v1", later.PromptVersion);
+    }
+
+    [Fact]
+    public void The_prompt_version_changes_with_the_prompt()
+    {
+        // Changed the instructions or a tool definition? Bump AssistantChat.PromptVersion, then put
+        // the new version and fingerprint here.
+        Assert.Equal(
+            ("v2", "de49f7fdd9fc656f6e5d2466a36b569249379908a3d379244599c6e469eb0f33"),
+            (AssistantChat.PromptVersion, AssistantChat.PromptFingerprint()));
     }
 }
 
@@ -77,7 +88,8 @@ public sealed class AssistantUsageLogTests : IAsyncLifetime
         var log = new AssistantUsageLog(new AssistantUsageTable(table), NullLogger<AssistantUsageLog>.Instance);
         var at = new DateTimeOffset(2026, 12, 10, 15, 53, 0, TimeSpan.Zero);
 
-        await log.SaveAsync("user-1", at, new AssistantUsage("gpt-5.4-mini", 2, 3_000, 1_000, 120), 0.0022m, "USD", CancellationToken.None);
+        var answerId = await log.SaveAsync(
+            "user-1", at, new AssistantUsage("gpt-5.4-mini", 2, 3_000, 1_000, 120), "v1", 0.0022m, "USD", CancellationToken.None);
 
         var rows = new List<AssistantUsageEntity>();
         await foreach (var row in table.QueryAsync<AssistantUsageEntity>(e => e.PartitionKey == "user-1")) rows.Add(row);
@@ -85,5 +97,7 @@ public sealed class AssistantUsageLogTests : IAsyncLifetime
         Assert.Equal(at, saved.AnsweredAt);
         Assert.Equal(3_120, saved.TotalTokens);
         Assert.Equal("0.0022", saved.Cost);
+        Assert.Equal("v1", saved.PromptVersion);
+        Assert.Equal(saved.RowKey, answerId);
     }
 }

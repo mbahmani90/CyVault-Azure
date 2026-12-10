@@ -28,9 +28,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -38,6 +44,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -66,13 +73,20 @@ import com.cypressit.cyvault.systemdesign.components.CyTopAppBar
 import com.cypressit.cyvault.testtags.AssistantTags
 import cyvault.vault.generated.resources.Res
 import cyvault.vault.generated.resources.assistant_answer_usage
+import cyvault.vault.generated.resources.assistant_dislike_description
 import cyvault.vault.generated.resources.assistant_error_busy
 import cyvault.vault.generated.resources.assistant_error_failed
+import cyvault.vault.generated.resources.assistant_error_rate_failed
 import cyvault.vault.generated.resources.assistant_error_timed_out
 import cyvault.vault.generated.resources.assistant_intro_message
 import cyvault.vault.generated.resources.assistant_intro_title
+import cyvault.vault.generated.resources.assistant_like_description
 import cyvault.vault.generated.resources.assistant_question_placeholder
 import cyvault.vault.generated.resources.assistant_send_description
+import cyvault.vault.generated.resources.assistant_share_confirm
+import cyvault.vault.generated.resources.assistant_share_decline
+import cyvault.vault.generated.resources.assistant_share_message
+import cyvault.vault.generated.resources.assistant_share_title
 import cyvault.vault.generated.resources.assistant_suggestion_car
 import cyvault.vault.generated.resources.assistant_suggestion_fruit
 import cyvault.vault.generated.resources.assistant_suggestion_income
@@ -109,6 +123,9 @@ internal fun AssistantRoute(
                             AssistantError.Failed -> Res.string.assistant_error_failed
                         },
                     ),
+                )
+                AssistantEffect.RateFailed -> snackbarHostState.showSnackbar(
+                    getString(Res.string.assistant_error_rate_failed),
                 )
             }
         }
@@ -155,10 +172,36 @@ internal fun AssistantScreen(
             Conversation(
                 messages = state.messages,
                 isAsking = state.isAsking,
+                onIntent = onIntent,
                 modifier = Modifier.padding(paddingValues),
             )
         }
     }
+
+    if (state.showsSharePrompt) {
+        SharePrompt(onAnswer = { onIntent(AssistantIntent.ShareChatAnswered(it)) })
+    }
+}
+
+/** After a dislike: asks whether to share the chat. Dismissing it is a no. */
+@Composable
+private fun SharePrompt(onAnswer: (Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onAnswer(false) },
+        title = { Text(stringResource(Res.string.assistant_share_title)) },
+        text = { Text(stringResource(Res.string.assistant_share_message)) },
+        confirmButton = {
+            TextButton(onClick = { onAnswer(true) }, modifier = Modifier.testTag(AssistantTags.SHARE_CONFIRM)) {
+                Text(stringResource(Res.string.assistant_share_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onAnswer(false) }, modifier = Modifier.testTag(AssistantTags.SHARE_DECLINE)) {
+                Text(stringResource(Res.string.assistant_share_decline))
+            }
+        },
+        modifier = Modifier.testTag(AssistantTags.SHARE_DIALOG),
+    )
 }
 
 /** The empty screen: what the assistant does, and a few questions to start with. */
@@ -216,6 +259,7 @@ private fun Intro(
 private fun Conversation(
     messages: List<ChatMessageUi>,
     isAsking: Boolean,
+    onIntent: (AssistantIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -235,10 +279,19 @@ private fun Conversation(
         items(messages, key = { it.id }) { message ->
             when (message.author) {
                 ChatMessageUi.Author.User -> QuestionBubble(message.text)
-                ChatMessageUi.Author.Assistant -> AnswerBubble {
-                    Column {
-                        Text(answerText(message))
-                        message.usage?.let { usage -> UsageLine(usage) }
+                ChatMessageUi.Author.Assistant -> Column {
+                    AnswerBubble {
+                        Column {
+                            Text(answerText(message))
+                            message.usage?.let { usage -> UsageLine(usage) }
+                        }
+                    }
+                    if (message.canRate) {
+                        RatingButtons(
+                            rating = message.rating,
+                            onLike = { onIntent(AssistantIntent.LikeAnswer(message.id)) },
+                            onDislike = { onIntent(AssistantIntent.DislikeAnswer(message.id)) },
+                        )
                     }
                 }
             }
@@ -265,6 +318,36 @@ private fun answerText(message: ChatMessageUi): AnnotatedString = buildAnnotated
     append(message.text)
     message.bold.forEach { range ->
         addStyle(SpanStyle(fontWeight = FontWeight.Bold), range.first, range.last + 1)
+    }
+}
+
+/** Under an answer bubble: like and dislike, the chosen one filled and in the brand color. */
+@Composable
+private fun RatingButtons(
+    rating: ChatMessageUi.RatingUi?,
+    onLike: () -> Unit,
+    onDislike: () -> Unit,
+) {
+    val liked = rating == ChatMessageUi.RatingUi.Liked
+    val disliked = rating == ChatMessageUi.RatingUi.Disliked
+    // Lined up with the bubble, past the assistant's 28dp avatar and its 8dp gap.
+    Row(modifier = Modifier.padding(start = 36.dp)) {
+        IconButton(onClick = onLike, modifier = Modifier.size(36.dp).testTag(AssistantTags.LIKE_BUTTON)) {
+            Icon(
+                imageVector = if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                contentDescription = stringResource(Res.string.assistant_like_description),
+                tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        IconButton(onClick = onDislike, modifier = Modifier.size(36.dp).testTag(AssistantTags.DISLIKE_BUTTON)) {
+            Icon(
+                imageVector = if (disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                contentDescription = stringResource(Res.string.assistant_dislike_description),
+                tint = if (disliked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
