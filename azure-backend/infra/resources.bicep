@@ -10,6 +10,8 @@ param entraTenantId string
 param entraApiClientId string
 param googleProjectId string
 param googleProjectNumber string
+@description('Where the assistant\'s models run: "foundry" (Azure AI Foundry, Entra ID only) or "openai" (the OpenAI API, with a key in Key Vault).')
+param assistantProvider string
 
 var token = toLower(uniqueString(subscription().id, resourceGroup().id, environmentName))
 var avatarContainerName = 'avatars'
@@ -32,6 +34,11 @@ var balanceIndexName = 'balances'
 // Foundry lives apart from the rest: North Europe has no gpt-5.4-mini quota, Sweden Central has
 // Data Zone Standard quota for both models.
 var foundryLocation = 'swedencentral'
+var foundryName = 'ai-cyvault-swc-${token}'
+// The OpenAI API is a stopgap while Foundry can't be created on this subscription: no Foundry
+// resource then, and the Function reads the OpenAI key from Key Vault instead.
+var useFoundry = assistantProvider == 'foundry'
+var openAIKeySecretName = 'openai-api-key'
 
 // Built-in role definition IDs
 var roles = {
@@ -40,6 +47,8 @@ var roles = {
   storageQueueDataContributor: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
   storageTableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
   keyVaultCryptoUser: '12338af0-0e69-4776-bea7-57ae8d297424'
+  keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
+  keyVaultSecretsOfficer: 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
   cognitiveServicesOpenAIUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
   searchIndexDataContributor: '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
   searchServiceContributor: '7ca78c08-252a-4471-8644-bb5ff32d4ba0'
@@ -184,8 +193,8 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
 
 // The Foundry resource that hosts the assistant's model. Key login is off: callers must use
 // Entra ID (the Function's Managed Identity), like every other resource here.
-resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
-  name: 'ai-cyvault-swc-${token}'
+resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = if (useFoundry) {
+  name: foundryName
   location: foundryLocation
   tags: tags
   kind: 'AIServices'
@@ -194,7 +203,7 @@ resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
     type: 'SystemAssigned'
   }
   properties: {
-    customSubDomainName: 'ai-cyvault-swc-${token}'
+    customSubDomainName: foundryName
     disableLocalAuth: true
     allowProjectManagement: true
     publicNetworkAccess: 'Enabled'
@@ -344,11 +353,14 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Push__ServiceAccount: empty(googleProjectId) ? '' : 'fcm-sender@${googleProjectId}.iam.gserviceaccount.com'
       // Entra only allows identifier URIs that contain the tenant ID (or a verified domain).
       Push__Audience: 'api://${tenant().tenantId}/cyvault-fcm'
-      // Where the assistant's model is. The Function calls it with its Managed Identity
-      // (foundryOpenAIUser below).
-      Assistant__Endpoint: 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
-      Assistant__Deployment: foundry::assistantModel.name
-      Assistant__EmbeddingDeployment: foundry::embeddingModel.name
+      // Where the assistant's models are. On Foundry the Function calls them with its Managed
+      // Identity (foundryOpenAIUser below); on the OpenAI API with the key in Key Vault, which the
+      // Functions host reads with the same identity (keyVaultSecretsUser below).
+      Assistant__Provider: assistantProvider
+      Assistant__Endpoint: useFoundry ? 'https://${foundryName}.openai.azure.com/' : ''
+      Assistant__OpenAIApiKey: useFoundry ? '' : '@Microsoft.KeyVault(VaultName=${keyVault.name};SecretName=${openAIKeySecretName})'
+      Assistant__Deployment: assistantModelName
+      Assistant__EmbeddingDeployment: embeddingModelName
       Search__Endpoint: 'https://${search.name}.search.windows.net'
       Search__IndexName: balanceIndexName
     }
@@ -589,7 +601,7 @@ resource developerKeyVaultCryptoUser 'Microsoft.Authorization/roleAssignments@20
 
 // The Function may call the Foundry resource's models (chat completions, embeddings), nothing
 // more: it can't manage deployments, read keys or change the resource.
-resource foundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource foundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (useFoundry) {
   name: guid(foundry.id, functionApp.id, roles.cognitiveServicesOpenAIUser)
   scope: foundry
   properties: {
@@ -600,11 +612,33 @@ resource foundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' 
 }
 
 // Lets the developer run the Function locally against the real model through `az login`.
-resource developerFoundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+resource developerFoundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (useFoundry && !empty(principalId)) {
   name: guid(foundry.id, principalId, roles.cognitiveServicesOpenAIUser)
   scope: foundry
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesOpenAIUser)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+// With the OpenAI API, the Function may read the vault's secrets (only the OpenAI key is there).
+resource keyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!useFoundry) {
+  name: guid(keyVault.id, functionApp.id, roles.keyVaultSecretsUser)
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.keyVaultSecretsUser)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Lets the developer put the OpenAI key into the vault (`az keyvault secret set`).
+resource developerKeyVaultSecretsOfficer 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!useFoundry && !empty(principalId)) {
+  name: guid(keyVault.id, principalId, roles.keyVaultSecretsOfficer)
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.keyVaultSecretsOfficer)
     principalId: principalId
     principalType: 'User'
   }
@@ -659,7 +693,10 @@ output functionPrincipalId string = functionApp.identity.principalId
 output functionAppName string = functionApp.name
 output apiBaseUrl string = 'https://${functionApp.properties.defaultHostName}/api'
 output avatarBlobServiceUri string = avatarStorage.properties.primaryEndpoints.blob
-output assistantEndpoint string = 'https://${foundry.properties.customSubDomainName}.openai.azure.com/'
-output assistantDeployment string = foundry::assistantModel.name
-output embeddingDeployment string = foundry::embeddingModel.name
+output assistantProvider string = assistantProvider
+output assistantEndpoint string = useFoundry ? 'https://${foundryName}.openai.azure.com/' : ''
+output assistantDeployment string = assistantModelName
+output embeddingDeployment string = embeddingModelName
+output keyVaultName string = keyVault.name
+output openAIKeySecretName string = useFoundry ? '' : openAIKeySecretName
 output searchEndpoint string = 'https://${search.name}.search.windows.net'
