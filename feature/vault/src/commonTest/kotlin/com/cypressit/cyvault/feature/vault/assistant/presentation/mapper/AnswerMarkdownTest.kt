@@ -1,5 +1,6 @@
 package com.cypressit.cyvault.feature.vault.assistant.presentation.mapper
 
+import com.cypressit.cyvault.feature.vault.assistant.presentation.model.StyledAnswer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
