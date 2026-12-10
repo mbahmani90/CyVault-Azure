@@ -1,0 +1,98 @@
+# Evaluates the AI assistant: the C# runner asks the real assistant code every question in
+# evals/golden.json and evals/safety.json (fake balances, fixed date) and checks the exact answers,
+# then evals/score.py grades each answer with a judge model and, with Foundry, its safety graders.
+# Diagram: docs/ai-assistant-eval-ci.svg.
+#
+# Its own workflow, apart from CI, and started only by hand (Actions → Assistant evals → Run
+# workflow): each run makes real model calls, so it runs when the AI part changes, not on every PR.
+#
+# Model access, one of:
+#   OpenAI (until Foundry is approved): the repository secret OPENAI_API_KEY.
+#   Foundry: the repository variables EVAL_FOUNDRY_ENDPOINT, EVAL_FOUNDRY_PROJECT and, for the OIDC
+#     sign-in, AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID (the debug environment).
+# Optional variables: EVAL_CHAT_MODEL / EVAL_CHAT_DEPLOYMENT, EVAL_EMBEDDING_MODEL /
+# EVAL_EMBEDDING_DEPLOYMENT and EVAL_JUDGE_MODEL / EVAL_JUDGE_DEPLOYMENT.
+# Without either, only the checks' own tests run and the model steps are skipped with a note.
+name: Assistant evals
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: assistant-evals-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write # the OIDC sign-in to Azure, once Foundry is used
+
+jobs:
+  evals:
+    name: Assistant evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      EVAL_FOUNDRY_ENDPOINT: ${{ vars.EVAL_FOUNDRY_ENDPOINT }}
+      EVAL_FOUNDRY_PROJECT: ${{ vars.EVAL_FOUNDRY_PROJECT }}
+      EVAL_CHAT_MODEL: ${{ vars.EVAL_CHAT_MODEL }}
+      EVAL_CHAT_DEPLOYMENT: ${{ vars.EVAL_CHAT_DEPLOYMENT }}
+      EVAL_EMBEDDING_MODEL: ${{ vars.EVAL_EMBEDDING_MODEL }}
+      EVAL_EMBEDDING_DEPLOYMENT: ${{ vars.EVAL_EMBEDDING_DEPLOYMENT }}
+      EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
+      EVAL_JUDGE_DEPLOYMENT: ${{ vars.EVAL_JUDGE_DEPLOYMENT }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+
+      # No model needed: the C# checks' and the scorer's own tests.
+      - name: Test the checks
+        run: |
+          dotnet test azure-backend/tests/CyVault.Api.Evals --filter "FullyQualifiedName~EvalChecksTests"
+          python -m unittest discover -s evals
+
+      - name: Model access
+        id: models
+        run: |
+          if [ -n "$EVAL_FOUNDRY_ENDPOINT" ]; then echo "provider=foundry" >> "$GITHUB_OUTPUT"
+          elif [ -n "$OPENAI_API_KEY" ]; then echo "provider=openai" >> "$GITHUB_OUTPUT"
+          else
+            echo "provider=none" >> "$GITHUB_OUTPUT"
+            echo "> Assistant evals skipped: set the OPENAI_API_KEY secret, or the Foundry variables." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Sign in to Azure
+        if: ${{ steps.models.outputs.provider == 'foundry' }}
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Writes evals/out/*.results.jsonl. A failed case fails this step, but the scorer still runs:
+      # it repeats the exact checks' verdict and is the step that fails the job.
+      - name: Run the assistant on every case
+        if: ${{ steps.models.outputs.provider != 'none' }}
+        continue-on-error: true
+        run: >-
+          dotnet test azure-backend/tests/CyVault.Api.Evals --filter "Category=Eval"
+          --logger trx --results-directory "$RUNNER_TEMP/eval-runner"
+
+      - name: Grade the answers
+        if: ${{ steps.models.outputs.provider != 'none' }}
+        run: |
+          pip install -r evals/requirements.txt
+          python evals/score.py
+
+      - name: Eval reports
+        if: ${{ !cancelled() && steps.models.outputs.provider != 'none' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: assistant-eval-reports
+          path: |
+            evals/out/
+            ${{ runner.temp }}/eval-runner/
+          retention-days: 14
