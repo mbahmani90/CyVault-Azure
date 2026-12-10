@@ -22,22 +22,31 @@ public sealed class AssistantTools(ISemanticBalanceSearch index, IBalanceReposit
 {
     public const int MaxIdsToSum = 500;
 
+    private static readonly string[] KnownTypes =
+        [BalanceTypes.Purchase, BalanceTypes.Transfer, BalanceTypes.Income, BalanceTypes.Receive];
+
     public static readonly ChatTool SearchBalances = ChatTool.CreateFunctionTool(
         functionName: "search_balances",
         functionDescription:
-            "Finds the user's balances (purchases, income, transfers) whose name or description is close in " +
-            "meaning to a short search text, e.g. 'car', 'fruit', 'rent'. Words don't have to match: 'fruit' " +
-            "finds 'banana'. Returns up to 100 matches, most similar first; some may not fit, so check them.",
+            "Finds the user's balances (purchases, income, transfers, receives). With a text, those whose name " +
+            "or description is close in meaning to it, e.g. 'car', 'fruit', 'rent', most similar first; words " +
+            "don't have to match: 'fruit' finds 'banana'. Without a text, all of them, newest first: use that " +
+            "for all spending or all income in a period. Narrow by dates and types. Returns up to 100 matches; " +
+            "with a text some may not fit, so check them.",
         functionParameters: BinaryData.FromString(
             """
             {
               "type": "object",
               "properties": {
-                "text": { "type": "string", "description": "What to look for, a few words." },
+                "text": { "type": "string", "description": "What to look for, a few words. Leave out to get every balance that fits the other filters." },
                 "from": { "type": "string", "description": "Only balances on or after this date, YYYY-MM-DD." },
-                "to": { "type": "string", "description": "Only balances on or before this date, YYYY-MM-DD." }
+                "to": { "type": "string", "description": "Only balances on or before this date, YYYY-MM-DD. For one day, the same as from." },
+                "types": {
+                  "type": "array",
+                  "items": { "type": "string", "enum": ["Purchase", "Transfer", "Income", "Receive"] },
+                  "description": "Only these types. Spending is Purchase and Transfer; money in is Income and Receive."
+                }
               },
-              "required": ["text"],
               "additionalProperties": false
             }
             """));
@@ -84,12 +93,21 @@ public sealed class AssistantTools(ISemanticBalanceSearch index, IBalanceReposit
 
     private async Task<object> SearchAsync(string oid, JsonElement arguments, CancellationToken cancellationToken)
     {
-        var text = arguments.GetProperty("text").GetString()?.Trim();
-        if (string.IsNullOrEmpty(text)) return new { error = "text is required." };
+        var text = arguments.TryGetProperty("text", out var textValue) ? textValue.GetString()?.Trim() : null;
         var from = DateArgument(arguments, "from");
         var to = DateArgument(arguments, "to")?.AddDays(1).AddTicks(-1);
+        if (from > to) return new { error = "from must be on or before to." };
 
-        var matches = await index.SearchAsync(oid, text, from, to, cancellationToken);
+        List<string>? types = null;
+        if (arguments.TryGetProperty("types", out var typesValue) && typesValue.ValueKind == JsonValueKind.Array)
+        {
+            types = typesValue.EnumerateArray().Select(t => t.GetString()).OfType<string>().Distinct().ToList();
+            var unknown = types.Where(t => !KnownTypes.Contains(t)).ToList();
+            if (unknown.Count > 0)
+                return new { error = $"Unknown types: {string.Join(", ", unknown)}. Use {string.Join(", ", KnownTypes)}." };
+        }
+
+        var matches = await index.SearchAsync(oid, string.IsNullOrEmpty(text) ? null : text, from, to, types, cancellationToken);
         return new
         {
             count = matches.Count,

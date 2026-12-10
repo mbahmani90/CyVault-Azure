@@ -23,32 +23,41 @@ public sealed class AssistantChat(
         Answer briefly, in the language of the question, as plain text: the app shows no Markdown
         tables, links or headings. Dates as YYYY-MM-DD.
 
+        The earlier messages are the conversation so far: read a follow-up like "what about October?"
+        as the earlier question with the new detail.
+
         To answer about the user's money:
-        1. Call search_balances with a few words for what to look for (e.g. "car", "fruit", "house") and,
-           when the question names a period, its dates. Search again with other words if needed.
+        1. Call search_balances. For a topic (e.g. "car", "fruit", "house"), give a few words as text and
+           search again with other words if needed. For everything of a kind in a period (all spending,
+           all income), give no text, only the dates and the types. Always give the dates when the
+           question names a period; for one day, from and to are the same date.
         2. Read the matches and keep only the ones that really fit the question.
         3. Call sum_balances with the ids you kept, and answer from its totals. Never add numbers yourself.
-        Amounts are positive: Purchase and Transfer are money out, Income and Receive are money in.
-        If nothing fits, say so. Don't guess numbers.
+        Amounts are positive: Purchase and Transfer are money out (spending), Income and Receive are
+        money in. If nothing fits, say so. Don't guess numbers.
         """;
 
     /// <summary>False where no model is configured, as in local runs against Azurite.</summary>
     public bool IsConfigured => client is not null;
 
     /// <summary>
-    /// The model's answer to <paramref name="question"/>, using the tools for <paramref name="oid"/> only,
-    /// with the tokens all its model calls used.
+    /// The model's answer to <paramref name="question"/>, read after the earlier turns in
+    /// <paramref name="history"/>, using the tools for <paramref name="oid"/> only, with the tokens all
+    /// its model calls used.
     /// </summary>
-    public async Task<AssistantReply> AskAsync(string oid, string question, CancellationToken cancellationToken)
+    public async Task<AssistantReply> AskAsync(
+        string oid, string question, IReadOnlyList<AssistantTurn> history, CancellationToken cancellationToken)
     {
         if (client is null) throw new InvalidOperationException("No assistant model is configured.");
 
         var today = clock.GetUtcNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        List<ChatMessage> messages =
-        [
-            new SystemChatMessage(string.Format(CultureInfo.InvariantCulture, Instructions, today)),
-            new UserChatMessage(question),
-        ];
+        List<ChatMessage> messages = [new SystemChatMessage(string.Format(CultureInfo.InvariantCulture, Instructions, today))];
+        foreach (var turn in history)
+        {
+            messages.Add(new UserChatMessage(turn.Question!));
+            messages.Add(new AssistantChatMessage(turn.Answer!));
+        }
+        messages.Add(new UserChatMessage(question));
 
         var usage = AssistantUsage.None;
         for (var round = 1; ; round++)

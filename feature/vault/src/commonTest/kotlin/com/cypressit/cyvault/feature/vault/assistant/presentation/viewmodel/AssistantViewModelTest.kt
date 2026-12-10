@@ -1,6 +1,7 @@
 package com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel
 
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantQuestion
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
@@ -73,6 +74,35 @@ class AssistantViewModelTest {
         assertEquals(repository.answer, answered.messages.last().text)
         assertFalse(answered.isAsking)
         assertEquals(listOf("Fruit this month?"), repository.questions)
+    }
+
+    @Test
+    fun followUp_carriesTheEarlierTurns() = runTest(dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.send("How much did I spend in September?")
+        advanceUntilIdle()
+        viewModel.send("What about October?")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(emptyList(), listOf(AssistantTurn("How much did I spend in September?", repository.answer))),
+            repository.histories,
+        )
+    }
+
+    @Test
+    fun failedQuestion_isNotInTheHistory() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        repository.error = AssistantBusyException()
+        viewModel.send("September?")
+        advanceUntilIdle()
+
+        repository.error = null
+        viewModel.onIntent(AssistantIntent.SuggestionClicked("October?"))
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), repository.histories.last())
     }
 
     @Test

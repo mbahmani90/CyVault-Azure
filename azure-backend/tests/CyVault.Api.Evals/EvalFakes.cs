@@ -41,7 +41,7 @@ public sealed class InMemoryBalanceRepository(IReadOnlyList<BalanceRecord> balan
 }
 
 /// <summary>
-/// AI Search's vector query, in memory: the same embedding model, the same owner and date filters,
+/// AI Search's vector query, in memory: the same embedding model, the same owner, date and type filters,
 /// the same similarity cut-off and match limit. Vectors are cached for the whole run, so each text
 /// is embedded once.
 /// </summary>
@@ -51,12 +51,24 @@ public sealed class InMemorySemanticSearch(IReadOnlyList<BalanceRecord> balances
     private static readonly ConcurrentDictionary<string, Lazy<Task<float[]>>> Vectors = new();
 
     public async Task<IReadOnlyList<BalanceSearchDocument>> SearchAsync(
-        string oid, string text, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken)
+        string oid, string? text, DateTimeOffset? from, DateTimeOffset? to, IReadOnlyCollection<string>? types,
+        CancellationToken cancellationToken)
     {
-        var query = await VectorOfAsync(text, cancellationToken);
-
         var candidates = balances.Where(b =>
-            b.Oid == oid && (from is null || b.Date >= from) && (to is null || b.Date <= to));
+            b.Oid == oid && (from is null || b.Date >= from) && (to is null || b.Date <= to) &&
+            (types is not { Count: > 0 } || types.Contains(b.Type)));
+
+        // Without a text, every balance the filters let through, newest first.
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return candidates
+                .OrderByDescending(b => b.Date)
+                .Take(AiSearchBalanceIndex.MaxMatches)
+                .Select(b => BalanceSearchMapper.ToDocument(b, null))
+                .ToList();
+        }
+
+        var query = await VectorOfAsync(text, cancellationToken);
         var scored = new List<(BalanceRecord Balance, float[] Vector, double Similarity)>();
         foreach (var balance in candidates)
         {

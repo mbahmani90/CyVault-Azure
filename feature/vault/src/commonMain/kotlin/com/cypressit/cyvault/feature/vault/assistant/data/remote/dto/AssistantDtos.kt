@@ -7,6 +7,14 @@ import kotlinx.serialization.Serializable
 data class AssistantRequestDto(
     /** 1–1000 characters. */
     @SerialName("question") val question: String,
+    /** Earlier turns of the conversation, oldest first. */
+    @SerialName("history") val history: List<AssistantTurnDto> = emptyList(),
+)
+
+@Serializable
+data class AssistantTurnDto(
+    @SerialName("question") val question: String,
+    @SerialName("answer") val answer: String,
 )
 
 @Serializable

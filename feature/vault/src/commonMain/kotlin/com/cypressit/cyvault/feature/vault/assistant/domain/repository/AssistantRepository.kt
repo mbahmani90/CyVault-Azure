@@ -1,14 +1,15 @@
 package com.cypressit.cyvault.feature.vault.assistant.domain.repository
 
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswer
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
 
 /** Questions to the AI assistant about the user's own money. */
 interface AssistantRepository {
     /**
-     * The assistant's answer to [question]. Fails with [AssistantBusyException] or
+     * The assistant's answer to [question], read after the earlier turns in [history]. Fails with [AssistantBusyException] or
      * [AssistantTimeoutException] when it can't answer now; asking again later may work.
      */
-    suspend fun ask(question: String): Result<AssistantAnswer>
+    suspend fun ask(question: String, history: List<AssistantTurn>): Result<AssistantAnswer>
 }
 
 /** The assistant is busy or not available in this environment. */

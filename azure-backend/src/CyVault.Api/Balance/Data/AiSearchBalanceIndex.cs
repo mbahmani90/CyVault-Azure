@@ -17,11 +17,13 @@ namespace CyVault.Api.Balance.Data;
 public interface ISemanticBalanceSearch
 {
     /// <summary>
-    /// The user's balances closest in meaning to <paramref name="text"/>, most similar first, at most
-    /// <see cref="AiSearchBalanceIndex.MaxMatches"/>, optionally only between two dates.
+    /// The user's balances closest in meaning to <paramref name="text"/>, most similar first; with no
+    /// text, all of them, newest first. At most <see cref="AiSearchBalanceIndex.MaxMatches"/>, optionally
+    /// only between two dates and only of the given <paramref name="types"/>.
     /// </summary>
     Task<IReadOnlyList<BalanceSearchDocument>> SearchAsync(
-        string oid, string text, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken);
+        string oid, string? text, DateTimeOffset? from, DateTimeOffset? to, IReadOnlyCollection<string>? types,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -84,31 +86,39 @@ public sealed class AiSearchBalanceIndex(
 
     /// <summary>
     /// The user's balances closest in meaning to <paramref name="text"/> ("fruit" finds "banana"),
-    /// most similar first, optionally only between two dates. Always only the user's own: the oid
+    /// most similar first; with no text, all of them, newest first ("everything I spent in October").
+    /// Optionally only between two dates and only of some types. Always only the user's own: the oid
     /// filter comes from the token, never from the model.
     /// </summary>
     public async Task<IReadOnlyList<BalanceSearchDocument>> SearchAsync(
-        string oid, string text, DateTimeOffset? from, DateTimeOffset? to, CancellationToken cancellationToken)
+        string oid, string? text, DateTimeOffset? from, DateTimeOffset? to, IReadOnlyCollection<string>? types,
+        CancellationToken cancellationToken)
     {
         if (search is null) throw new InvalidOperationException("No search service is configured.");
-        var vector = await embeddings.TryEmbedAsync(text, cancellationToken)
-            ?? throw new InvalidOperationException("Couldn't embed the search text.");
 
         var filters = new List<string> { SearchFilter.Create($"oid eq {oid}") };
         if (from is { } start) filters.Add(SearchFilter.Create($"date ge {start}"));
         if (to is { } end) filters.Add(SearchFilter.Create($"date le {end}"));
+        if (types is { Count: > 0 })
+            filters.Add("(" + string.Join(" or ", types.Select(type => SearchFilter.Create($"type eq {type}"))) + ")");
 
-        var options = new SearchOptions
+        var options = new SearchOptions { Filter = string.Join(" and ", filters), Size = MaxMatches };
+        var byMeaning = !string.IsNullOrWhiteSpace(text);
+        if (byMeaning)
         {
-            Filter = string.Join(" and ", filters),
-            Size = MaxMatches,
-            VectorSearch = new VectorSearchOptions
+            var vector = await embeddings.TryEmbedAsync(text!, cancellationToken)
+                ?? throw new InvalidOperationException("Couldn't embed the search text.");
+            options.VectorSearch = new VectorSearchOptions
             {
                 // The filter runs first, so the nearest neighbours are all the user's own.
                 FilterMode = VectorFilterMode.PreFilter,
                 Queries = { new VectorizedQuery(vector) { KNearestNeighborsCount = MaxMatches, Fields = { "vector" } } },
-            },
-        };
+            };
+        }
+        else
+        {
+            options.OrderBy.Add("date desc");
+        }
         options.Select.Add("balanceId");
         options.Select.Add("name");
         options.Select.Add("description");
@@ -122,7 +132,9 @@ public sealed class AiSearchBalanceIndex(
         var matches = new List<BalanceSearchDocument>();
         await foreach (var result in response.Value.GetResultsAsync())
         {
-            if (result.Score is { } score && SimilarityOf(score) >= MinSimilarity) matches.Add(result.Document);
+            // Without a text every balance the filter lets through is a match.
+            if (!byMeaning || (result.Score is { } score && SimilarityOf(score) >= MinSimilarity))
+                matches.Add(result.Document);
         }
         return matches;
     }

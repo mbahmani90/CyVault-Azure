@@ -14,7 +14,16 @@ data class AssistantUsage(
     val currency: String,
 )
 
-/** The API's own limit on a question. */
+/** One earlier question and its answer, sent with a new question so follow-ups make sense. */
+data class AssistantTurn(val question: String, val answer: String)
+
+/** The API's own limits on a question and the conversation sent with it. */
 object AssistantQuestion {
     const val MAX_LENGTH = 1000
+
+    /** The most earlier turns sent with a question: enough for follow-ups, few tokens. */
+    const val MAX_HISTORY_TURNS = 6
+
+    /** An earlier answer longer than this is cut before it's sent. */
+    const val MAX_ANSWER_LENGTH = 4000
 }

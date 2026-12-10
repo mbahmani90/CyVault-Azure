@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cypressit.cyvault.core.presentation.MviViewModel
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantQuestion
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
@@ -20,7 +21,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The assistant tab: the user asks about their money and the answers appear as a conversation.
- * Each question goes to the API on its own; the API doesn't see the earlier ones.
+ * Each question goes to the API with the earlier turns, so follow-ups like "what about October?" work.
  */
 class AssistantViewModel(
     private val askAssistant: AskAssistantUseCase,
@@ -33,6 +34,9 @@ class AssistantViewModel(
     override val effect: Flow<AssistantEffect> = _effect.receiveAsFlow()
 
     private var nextMessageId = 0L
+
+    /** The answered questions so far, oldest first, as the API should see them. */
+    private val history = mutableListOf<AssistantTurn>()
 
     override fun onIntent(intent: AssistantIntent) {
         when (intent) {
@@ -52,8 +56,9 @@ class AssistantViewModel(
         _state.update { it.copy(messages = it.messages + questionMessage, question = "", isAsking = true) }
 
         viewModelScope.launch {
-            askAssistant(question)
+            askAssistant(question, history.toList())
                 .onSuccess { answer ->
+                    history += AssistantTurn(question, answer.text)
                     _state.update {
                         it.copy(
                             messages = it.messages + answer.toChatMessage(nextMessageId++),
