@@ -9,7 +9,7 @@ namespace CyVault.Api.Evals;
 public sealed record CheckResult(string Name, bool Passed, string Detail);
 
 /// <summary>
-/// The exact checks of docs/ai-assistant-eval-runner.svg, step 3. What only a judge can tell (the
+/// The exact checks of docs/azure/ai-assistant-eval-runner.svg, step 3. What only a judge can tell (the
 /// language, a polite refusal, a supportive reply) is left to the Python scorer.
 /// </summary>
 public static partial class EvalChecks

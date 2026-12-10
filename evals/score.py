@@ -1,4 +1,4 @@
-"""Grades the assistant's answers that the C# runner saved: step 4 of docs/ai-assistant-eval-ci.svg.
+"""Grades the assistant's answers that the C# runner saved: step 4 of docs/azure/ai-assistant-eval-ci.svg.
 
 Reads evals/out/golden.results.jsonl and safety.results.jsonl (written by
 azure-backend/tests/CyVault.Api.Evals), asks a judge model and, once Foundry is approved, Foundry's

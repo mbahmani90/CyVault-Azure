@@ -1,7 +1,7 @@
 # Evaluates the AI assistant: the C# runner asks the real assistant code every question in
 # evals/golden.json and evals/safety.json (fake balances, fixed date) and checks the exact answers,
 # then evals/score.py grades each answer with a judge model and, with Foundry, its safety graders.
-# Diagram: docs/ai-assistant-eval-ci.svg.
+# Diagram: docs/azure/ai-assistant-eval-ci.svg.
 #
 # Its own workflow, apart from CI, and started only by hand (Actions → Assistant evals → Run
 # workflow): each run makes real model calls, so it runs when the AI part changes, not on every PR.

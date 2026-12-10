@@ -105,7 +105,7 @@ The diagram below shows the modules as they are today: the two feature modules (
 
 On Android, Google sign-in goes through Entra External ID, with Google set up as an identity provider in the tenant. Native auth only covers the in-app email screens, so for Google the app uses MSAL's browser flow (`acquireToken` with the `google.com` domain hint): it opens Entra's sign-in page in a browser tab, Entra hands the user over to Google, and Google sends a one-time code back to Entra's redirect URI. Entra exchanges that code for the user's identity with the Google client secret, then issues its own token to the app. The app never talks to Google directly, and only Entra holds the client secret.
 
-![Sign in with Google through Entra External ID](docs/google-sign-in-flow.svg)
+![Sign in with Google through Entra External ID](docs/azure/google-sign-in-flow.svg)
 
 ### Profile photo API: Function App access to Blob Storage
 
@@ -127,15 +127,15 @@ Transfers are signed with that device key (the API side is built; the app doesn'
 
 The app gets the access token from Entra's token endpoint, which MSAL discovers from the tenant's metadata, and the Function checks it against Entra's published signing keys:
 
-![Getting an access token and calling the profile photo API](docs/api-token-flow.svg)
+![Getting an access token and calling the profile photo API](docs/azure/api-token-flow.svg)
 
 Inside the Function App, the validated token's `oid` decides the blob, and the Function's own identity reaches Storage:
 
-![Inside the Function App: user check, per-user blob path, Managed Identity](docs/function-app-overview.svg)
+![Inside the Function App: user check, per-user blob path, Managed Identity](docs/azure/function-app-overview.svg)
 
 The sequence below shows the outgoing step, from the Function to Blob Storage, in detail.
 
-![Function App writes to Blob Storage with its Managed Identity](docs/managed-identity-blob-flow.svg)
+![Function App writes to Blob Storage with its Managed Identity](docs/azure/managed-identity-blob-flow.svg)
 
 ### Server-side sign-out: revoking the user's Entra sessions
 
@@ -143,17 +143,17 @@ Signing out on Android also ends the user's sessions in Entra, not just on the p
 
 Users and their sessions aren't Azure resources, so this access isn't an IAM role like Storage's. It's the Graph application permission `User.RevokeSessions.All`, granted to the **CyVault API app registration** in the External ID tenant. The mobile app has no Graph permission. The Function's Managed Identity lives in the Azure subscription's tenant, so it can't hold that permission itself. Instead, a **federated credential** on the CyVault API registration trusts the Managed Identity, and the Function trades its Managed Identity token for a Graph token as the CyVault API app. The setup steps are in [`azure-backend/README.md`](azure-backend/README.md#server-side-sign-out).
 
-![Server-side sign-out revokes the user's Entra sessions through Microsoft Graph](docs/sign-out-flow.svg)
+![Server-side sign-out revokes the user's Entra sessions through Microsoft Graph](docs/azure/sign-out-flow.svg)
 
 ### Push notifications: workload identity federation with Google
 
 When money arrives, the receiver gets a push through Firebase Cloud Messaging (FCM, HTTP v1) on each phone where they're signed in, with or without a fingerprint set up. The Function reaches FCM without any Google key: through **workload identity federation**, Google trusts the Function's Azure Managed Identity. The Function gets an Azure token from Entra ID, exchanges it at Google STS for a short-lived federated token, uses that to act as a Firebase service account that has no key, and sends the push with the resulting one-hour access token, which it caches. Entra ID and Google never talk to each other: STS only checks the Azure token against Entra's published public keys. The push carries data only, so the app writes the notification in the phone's language. The setup steps are in [`azure-backend/README.md`](azure-backend/README.md#push-notifications).
 
-![Sending a push to the receiver through workload identity federation](docs/push-token-flow.svg)
+![Sending a push to the receiver through workload identity federation](docs/azure/push-token-flow.svg)
 
 FCM knows app installs, not users. After sign-in, the app sends its FCM token to `PUT /api/me/push-tokens`, and the Function saves it under the caller's `oid`, first removing it from any other account that used the phone before. To push, the Function sends to every token saved for the receiver. Sign-out removes the phone's token, and a token FCM reports as unregistered is dropped.
 
-![Linking a phone's FCM token to the signed-in account](docs/push-registration-flow.svg)
+![Linking a phone's FCM token to the signed-in account](docs/azure/push-registration-flow.svg)
 
 On the phone, FCM sends the push down the single connection Google Play services keeps open for every app. Play services hands it to CyVault over Binder IPC, and Android starts the app's process if needed (high priority works even in Doze). `CyVaultMessagingService.onMessageReceived` builds the notification, which is shown only if the user allowed notifications.
 
