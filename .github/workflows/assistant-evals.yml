@@ -6,17 +6,31 @@
 # Its own workflow, apart from CI, and started only by hand (Actions → Assistant evals → Run
 # workflow): each run makes real model calls, so it runs when the AI part changes, not on every PR.
 #
+# Jobs:
+#   Checks ─┐
+#           ├─► Run (golden ‖ safety) ─► Grade (golden ‖ safety) ─► Report
+#   Model ──┘
+# Checks tests the checks themselves (no model). Model access picks OpenAI or Foundry. Each set runs
+# and is graded in its own job, side by side; Report merges the grades, writes the run summary and is
+# the one job that fails when a case misses the bar. "sets" picks one set or both.
+#
 # Model access, one of:
 #   OpenAI (until Foundry is approved): the repository secret OPENAI_API_KEY.
 #   Foundry: the repository variables EVAL_FOUNDRY_ENDPOINT, EVAL_FOUNDRY_PROJECT and, for the OIDC
 #     sign-in, AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID (the debug environment).
 # Optional variables: EVAL_CHAT_MODEL / EVAL_CHAT_DEPLOYMENT, EVAL_EMBEDDING_MODEL /
 # EVAL_EMBEDDING_DEPLOYMENT and EVAL_JUDGE_MODEL / EVAL_JUDGE_DEPLOYMENT.
-# Without either, only the checks' own tests run and the model steps are skipped with a note.
+# Without either, only the checks' own tests run and the model jobs are skipped with a note.
 name: Assistant evals
 
 on:
   workflow_dispatch:
+    inputs:
+      sets:
+        description: Which eval sets to run
+        type: choice
+        default: both
+        options: [both, golden, safety]
 
 concurrency:
   group: assistant-evals-${{ github.ref }}
@@ -26,73 +40,171 @@ permissions:
   contents: read
   id-token: write # the OIDC sign-in to Azure, once Foundry is used
 
+env:
+  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+  EVAL_FOUNDRY_ENDPOINT: ${{ vars.EVAL_FOUNDRY_ENDPOINT }}
+  EVAL_FOUNDRY_PROJECT: ${{ vars.EVAL_FOUNDRY_PROJECT }}
+  EVAL_CHAT_MODEL: ${{ vars.EVAL_CHAT_MODEL }}
+  EVAL_CHAT_DEPLOYMENT: ${{ vars.EVAL_CHAT_DEPLOYMENT }}
+  EVAL_EMBEDDING_MODEL: ${{ vars.EVAL_EMBEDDING_MODEL }}
+  EVAL_EMBEDDING_DEPLOYMENT: ${{ vars.EVAL_EMBEDDING_DEPLOYMENT }}
+  EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
+  EVAL_JUDGE_DEPLOYMENT: ${{ vars.EVAL_JUDGE_DEPLOYMENT }}
+
 jobs:
-  evals:
-    name: Assistant evals
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      EVAL_FOUNDRY_ENDPOINT: ${{ vars.EVAL_FOUNDRY_ENDPOINT }}
-      EVAL_FOUNDRY_PROJECT: ${{ vars.EVAL_FOUNDRY_PROJECT }}
-      EVAL_CHAT_MODEL: ${{ vars.EVAL_CHAT_MODEL }}
-      EVAL_CHAT_DEPLOYMENT: ${{ vars.EVAL_CHAT_DEPLOYMENT }}
-      EVAL_EMBEDDING_MODEL: ${{ vars.EVAL_EMBEDDING_MODEL }}
-      EVAL_EMBEDDING_DEPLOYMENT: ${{ vars.EVAL_EMBEDDING_DEPLOYMENT }}
-      EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
-      EVAL_JUDGE_DEPLOYMENT: ${{ vars.EVAL_JUDGE_DEPLOYMENT }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: 10.0.x }
       - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
-
       # No model needed: the C# checks' and the scorer's own tests.
-      - name: Test the checks
-        run: |
-          dotnet test azure-backend/tests/CyVault.Api.Evals --filter "FullyQualifiedName~EvalChecksTests"
-          python -m unittest discover -s evals
+      - name: Test the C# checks
+        run: dotnet test azure-backend/tests/CyVault.Api.Evals --filter "FullyQualifiedName~EvalChecksTests"
+      - name: Test the scorer
+        run: python -m unittest discover -s evals
 
-      - name: Model access
-        id: models
+  model:
+    name: Model access
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      provider: ${{ steps.pick.outputs.provider }}
+      sets: ${{ steps.pick.outputs.sets }}
+    steps:
+      - id: pick
+        env:
+          SETS: ${{ inputs.sets }}
         run: |
-          if [ -n "$EVAL_FOUNDRY_ENDPOINT" ]; then echo "provider=foundry" >> "$GITHUB_OUTPUT"
-          elif [ -n "$OPENAI_API_KEY" ]; then echo "provider=openai" >> "$GITHUB_OUTPUT"
+          if [ -n "$EVAL_FOUNDRY_ENDPOINT" ]; then provider=foundry
+          elif [ -n "$OPENAI_API_KEY" ]; then provider=openai
           else
-            echo "provider=none" >> "$GITHUB_OUTPUT"
+            provider=none
             echo "> Assistant evals skipped: set the OPENAI_API_KEY secret, or the Foundry variables." >> "$GITHUB_STEP_SUMMARY"
           fi
+          case "$SETS" in
+            golden|safety) sets="[\"$SETS\"]" ;;
+            *) sets='["golden","safety"]' ;;
+          esac
+          echo "provider=$provider" >> "$GITHUB_OUTPUT"
+          echo "sets=$sets" >> "$GITHUB_OUTPUT"
+          echo "Provider: $provider · sets: $sets"
 
+  run:
+    name: Run ${{ matrix.set }}
+    needs: [checks, model]
+    if: ${{ needs.model.outputs.provider != 'none' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ${{ fromJSON(needs.model.outputs.sets) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
       - name: Sign in to Azure
-        if: ${{ steps.models.outputs.provider == 'foundry' }}
+        if: ${{ needs.model.outputs.provider == 'foundry' }}
         uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      # Writes evals/out/*.results.jsonl. A failed case fails this step, but the scorer still runs:
-      # it repeats the exact checks' verdict and is the step that fails the job.
-      - name: Run the assistant on every case
-        if: ${{ steps.models.outputs.provider != 'none' }}
+      # Writes evals/out/<set>.results.jsonl. A failed case fails this step, but grading still runs:
+      # the scorer repeats the exact checks' verdict and the Report job is the one that fails the run.
+      - name: Ask the assistant every ${{ matrix.set }} case
         continue-on-error: true
+        env:
+          CLASS: ${{ matrix.set == 'golden' && 'GoldenEvals' || 'SafetyEvals' }}
         run: >-
-          dotnet test azure-backend/tests/CyVault.Api.Evals --filter "Category=Eval"
+          dotnet test azure-backend/tests/CyVault.Api.Evals
+          --filter "Category=Eval&FullyQualifiedName~$CLASS"
           --logger trx --results-directory "$RUNNER_TEMP/eval-runner"
 
-      - name: Grade the answers
-        if: ${{ steps.models.outputs.provider != 'none' }}
-        run: |
-          pip install -r evals/requirements.txt
-          python evals/score.py
-
-      - name: Eval reports
-        if: ${{ !cancelled() && steps.models.outputs.provider != 'none' }}
+      - name: Keep the answers
         uses: actions/upload-artifact@v7
         with:
-          name: assistant-eval-reports
+          name: answers-${{ matrix.set }}
+          path: evals/out/${{ matrix.set }}.results.jsonl
+          if-no-files-found: error
+          retention-days: 14
+      - name: Keep the test log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: runner-log-${{ matrix.set }}
+          path: ${{ runner.temp }}/eval-runner/
+          retention-days: 14
+
+  grade:
+    name: Grade ${{ matrix.set }}
+    needs: [model, run]
+    if: ${{ !cancelled() && needs.run.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ${{ fromJSON(needs.model.outputs.sets) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: evals/requirements.txt }
+      - name: Sign in to Azure
+        if: ${{ needs.model.outputs.provider == 'foundry' }}
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: answers-${{ matrix.set }}
+          path: evals/out
+      - run: pip install -r evals/requirements.txt
+      # --no-gate: a set with failed cases still hands its grades on; Report fails the run.
+      - name: Grade every ${{ matrix.set }} answer
+        run: python evals/score.py --set "${{ matrix.set }}" --no-gate
+      - name: Keep the grades
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: grades-${{ matrix.set }}
           path: |
-            evals/out/
-            ${{ runner.temp }}/eval-runner/
+            evals/out/${{ matrix.set }}.scores.json
+            evals/out/${{ matrix.set }}.evaluation.json
+            evals/out/${{ matrix.set }}.scoring.jsonl
+          retention-days: 14
+
+  report:
+    name: Report
+    needs: [grade]
+    if: ${{ !cancelled() && needs.grade.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: grades-*
+          path: evals/out
+      # Merges every set's grades into the run summary; fails when any case missed the bar.
+      - name: Merge the grades and gate
+        run: python evals/score.py --summarize
+      - name: Eval report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: assistant-eval-report
+          path: |
+            evals/out/report.md
+            evals/out/scores.json
           retention-days: 14

@@ -118,6 +118,25 @@ class Report(unittest.TestCase):
         self.assertIn("| safety/s13 | expectation.expectation |", markdown)
         self.assertIn("> safety graders skipped", markdown)
 
+    def test_summarize_merges_each_sets_scores_and_gates_on_them(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {}, clear=True):
+            out = Path(tmp)
+            (out / "grades-golden").mkdir()
+            (out / "grades-safety").mkdir()
+            note = "safety graders skipped"
+            score.write_set_scores(out / "grades-golden", "golden", [score.CaseScore("golden", "g1", True)], None, [note])
+            score.write_set_scores(out / "grades-safety", "safety", [score.CaseScore("safety", "s1", False, ["x"])], None, [note])
+
+            self.assertEqual(1, score.main(["--out", tmp, "--summarize"]))
+            report = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("**golden**: 1 of 1 passed", report)
+            self.assertIn("**safety**: 0 of 1 passed", report)
+            self.assertEqual(1, report.count(note))
+
+    def test_summarize_without_scores_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(2, score.main(["--out", tmp, "--summarize"]))
+
     def test_without_a_judge_it_stops_before_grading(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(2, score.main(["--out", tempfile.gettempdir()]))
