@@ -2,6 +2,8 @@ package com.cypressit.cyvault.feature.vault
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.cypressit.cyvault.feature.vault.addcard.presentation.ui.AddCardRoute
 import com.cypressit.cyvault.feature.vault.assistant.presentation.ui.AssistantRoute
 import com.cypressit.cyvault.feature.vault.di.UserSession
@@ -36,14 +38,21 @@ fun VaultHomeScreen(
     )
 }
 
-/** The AI assistant: questions about the user's own balances, answered as a conversation; it has its own back arrow. */
+/**
+ * The AI assistant: questions about the user's own balances, answered as a conversation; it has its own back arrow.
+ * [viewModelStoreOwner] decides how long the conversation lives: pass one that outlives this screen
+ * (the home's back stack entry) so leaving and reopening the assistant keeps it.
+ */
 @Composable
-fun AssistantScreen(onBack: () -> Unit) {
+fun AssistantScreen(
+    onBack: () -> Unit,
+    viewModelStoreOwner: ViewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current),
+) {
     val koin = getKoin()
     val session = remember(koin) { UserSession.scope(koin) }
     AssistantRoute(
         onNavigateBack = onBack,
-        viewModel = koinViewModel(scope = session),
+        viewModel = koinViewModel(viewModelStoreOwner = viewModelStoreOwner, scope = session),
     )
 }
 
