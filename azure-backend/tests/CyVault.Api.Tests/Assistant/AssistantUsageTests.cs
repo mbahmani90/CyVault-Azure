@@ -65,7 +65,7 @@ public sealed class AssistantUsageTests
         // Changed the instructions or a tool definition? Bump AssistantChat.PromptVersion, then put
         // the new version and fingerprint here.
         Assert.Equal(
-            ("v3", "4b6e703f935af4af6fd956a559eb764a09bb29251d970092917c9471a2c54531"),
+            ("v4", "34b5a811c40a1dc99c84ba8fe63cd8d4838216631f6cd0f59e48633592cefe18"),
             (AssistantChat.PromptVersion, AssistantChat.PromptFingerprint()));
     }
 }
