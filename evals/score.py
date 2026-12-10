@@ -146,7 +146,9 @@ class ExpectationJudge:
     def __init__(self, chat: Callable[[str], str]):
         self._chat = chat
 
-    def __call__(self, *, query: str, response: str, expected: str, **_: Any) -> dict[str, Any]:
+    # Only named parameters: azure-ai-evaluation reads the signature and takes any other one, even
+    # **_, as a required data column.
+    def __call__(self, *, query: str, response: str, expected: str) -> dict[str, Any]:
         try:
             reply = json.loads(self._chat(JUDGE_PROMPT.format(query=query, response=response, expected=expected)))
             passed = reply.get("pass") is True
