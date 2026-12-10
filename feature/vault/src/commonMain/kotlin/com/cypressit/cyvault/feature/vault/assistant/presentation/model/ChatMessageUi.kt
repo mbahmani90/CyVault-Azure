@@ -5,7 +5,15 @@ data class ChatMessageUi(
     /** Unique on this screen; the list's key. */
     val id: Long,
     val author: Author,
+    /** Plain text: an answer's Markdown marks are already removed. */
     val text: String,
+    /** Parts of [text] to show in bold. */
+    val bold: List<IntRange> = emptyList(),
+    /** Under an answer: its tokens and cost. Null for questions, and for answers without usage. */
+    val usage: UsageUi? = null,
 ) {
     enum class Author { User, Assistant }
+
+    /** Ready to show: [tokens] such as "1,240" and [cost] such as "$0.0011". */
+    data class UsageUi(val tokens: String, val cost: String)
 }

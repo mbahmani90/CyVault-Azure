@@ -145,4 +145,5 @@
     <string name="assistant_error_busy">The assistant can't answer right now. Try again shortly.</string>
     <string name="assistant_error_timed_out">The assistant took too long. Try again.</string>
     <string name="assistant_error_failed">Couldn't get an answer. Try again.</string>
+    <string name="assistant_answer_usage">%1$s tokens · %2$s</string>
 </resources>

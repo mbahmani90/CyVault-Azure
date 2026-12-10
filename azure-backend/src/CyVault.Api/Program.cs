@@ -69,6 +69,10 @@ builder.Services.AddSingleton(sp => new AssistantChat(
     sp.GetRequiredService<AssistantTools>(),
     TimeProvider.System,
     sp.GetRequiredService<ILogger<AssistantChat>>()));
+builder.Services.AddSingleton(_ => AssistantPricing.From(builder.Configuration.GetSection("Assistant:Pricing")));
+builder.Services.AddSingleton(_ => CreateAssistantUsageTable(builder.Configuration.GetSection("AssistantUsageStorage")));
+builder.Services.AddSingleton<AssistantUsageLog>();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => CreateBalanceIndex(
     builder.Configuration.GetSection("Search"),
     sp.GetRequiredService<TextEmbeddings>(),
@@ -312,6 +316,25 @@ static DeviceTable CreateDeviceTable(IConfigurationSection config)
     var serviceUri = config["TableServiceUri"]
         ?? throw new InvalidOperationException("Set DeviceStorage:TableServiceUri or DeviceStorage:ConnectionString.");
     return new DeviceTable(new TableClient(new Uri(serviceUri), tableName, new DefaultAzureCredential()));
+}
+
+static AssistantUsageTable CreateAssistantUsageTable(IConfigurationSection config)
+{
+    var tableName = config["TableName"] ?? "assistantusage";
+
+    // Local development against Azurite. In Azure the Managed Identity is used, and Bicep
+    // creates the table.
+    var connectionString = config["ConnectionString"];
+    if (!string.IsNullOrEmpty(connectionString))
+    {
+        var local = new TableClient(connectionString, tableName);
+        local.CreateIfNotExists();
+        return new AssistantUsageTable(local);
+    }
+
+    var serviceUri = config["TableServiceUri"]
+        ?? throw new InvalidOperationException("Set AssistantUsageStorage:TableServiceUri or AssistantUsageStorage:ConnectionString.");
+    return new AssistantUsageTable(new TableClient(new Uri(serviceUri), tableName, new DefaultAzureCredential()));
 }
 
 // The Managed Identity in Azure; locally, the developer's `az login`, which Bicep gives the same

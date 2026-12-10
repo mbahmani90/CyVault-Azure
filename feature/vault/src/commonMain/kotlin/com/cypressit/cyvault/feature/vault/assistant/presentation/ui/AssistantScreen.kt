@@ -49,6 +49,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -61,6 +65,7 @@ import com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel.Assi
 import com.cypressit.cyvault.systemdesign.components.CyTopAppBar
 import com.cypressit.cyvault.testtags.AssistantTags
 import cyvault.vault.generated.resources.Res
+import cyvault.vault.generated.resources.assistant_answer_usage
 import cyvault.vault.generated.resources.assistant_error_busy
 import cyvault.vault.generated.resources.assistant_error_failed
 import cyvault.vault.generated.resources.assistant_error_timed_out
@@ -230,7 +235,12 @@ private fun Conversation(
         items(messages, key = { it.id }) { message ->
             when (message.author) {
                 ChatMessageUi.Author.User -> QuestionBubble(message.text)
-                ChatMessageUi.Author.Assistant -> AnswerBubble { Text(message.text) }
+                ChatMessageUi.Author.Assistant -> AnswerBubble {
+                    Column {
+                        Text(answerText(message))
+                        message.usage?.let { usage -> UsageLine(usage) }
+                    }
+                }
             }
         }
         if (isAsking) {
@@ -248,6 +258,25 @@ private fun Conversation(
             }
         }
     }
+}
+
+/** The answer with its bold parts in bold. */
+private fun answerText(message: ChatMessageUi): AnnotatedString = buildAnnotatedString {
+    append(message.text)
+    message.bold.forEach { range ->
+        addStyle(SpanStyle(fontWeight = FontWeight.Bold), range.first, range.last + 1)
+    }
+}
+
+/** Under an answer: the tokens it used and what they cost. */
+@Composable
+private fun UsageLine(usage: ChatMessageUi.UsageUi) {
+    Text(
+        text = stringResource(Res.string.assistant_answer_usage, usage.tokens, usage.cost),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp).testTag(AssistantTags.ANSWER_USAGE),
+    )
 }
 
 /** The user's question: on the right, in the brand color. */

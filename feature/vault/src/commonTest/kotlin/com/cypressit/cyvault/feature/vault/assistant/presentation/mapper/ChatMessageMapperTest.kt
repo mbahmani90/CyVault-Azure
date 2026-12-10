@@ -1,6 +1,7 @@
 package com.cypressit.cyvault.feature.vault.assistant.presentation.mapper
 
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswer
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantUsage
 import com.cypressit.cyvault.feature.vault.assistant.presentation.model.ChatMessageUi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,6 +14,21 @@ class ChatMessageMapperTest {
             ChatMessageUi(id = 3, author = ChatMessageUi.Author.Assistant, text = "12.50 EUR"),
             AssistantAnswer("12.50 EUR").toChatMessage(id = 3),
         )
+    }
+
+    @Test
+    fun answerMarkdown_becomesPlainTextWithBoldParts() {
+        val message = AssistantAnswer("On **2026-10-30**").toChatMessage(id = 4)
+
+        assertEquals("On 2026-10-30", message.text)
+        assertEquals(listOf(3..12), message.bold)
+    }
+
+    @Test
+    fun usage_showsGroupedTokensAndTheCostToFourDecimals() {
+        val answer = AssistantAnswer("12.50 EUR", AssistantUsage(1200, 0, 40, 1240, 0.00109, "USD"))
+
+        assertEquals(ChatMessageUi.UsageUi(tokens = "1,240", cost = "$0.0011"), answer.toChatMessage(id = 3).usage)
     }
 
     @Test

@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="790" viewBox="0 0 720 790" font-family="Segoe UI, Arial, sans-serif">
+  <title>CyVault assistant: tokens and cost of each answer</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="720" height="790" fill="#FFFFFF"/>
+
+  <text x="360" y="30" text-anchor="middle" font-size="16" font-weight="600" fill="#2C2C2A">Assistant usage: tokens and cost of each answer</text>
+
+  <!-- 1. Question -->
+  <rect x="230" y="50" width="260" height="56" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+  <text x="360" y="73" text-anchor="middle" font-size="14" font-weight="600" fill="#2C2C2A">User's question</text>
+  <text x="360" y="93" text-anchor="middle" font-size="12" fill="#5F5E5A">App: POST /me/assistant</text>
+  <line x1="360" y1="106" x2="360" y2="136" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- 2. Agent loop -->
+  <rect x="150" y="138" width="420" height="96" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+  <text x="360" y="161" text-anchor="middle" font-size="14" font-weight="600" fill="#3C3489">AssistantChat: agent loop (up to 5 model calls)</text>
+  <text x="360" y="182" text-anchor="middle" font-size="12" fill="#534AB7">Every call returns its usage: input, cached input, output tokens</text>
+  <text x="360" y="200" text-anchor="middle" font-size="12" fill="#534AB7">usage = usage.Add(completion.Model, completion.Usage)</text>
+  <text x="360" y="220" text-anchor="middle" font-size="12" fill="#534AB7">Returns AssistantReply(answer, summed usage)</text>
+  <line x1="360" y1="234" x2="360" y2="264" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- 3. Pricing -->
+  <rect x="150" y="266" width="420" height="96" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+  <text x="360" y="289" text-anchor="middle" font-size="14" font-weight="600" fill="#085041">PostAssistant Function: AssistantPricing.CostOf</text>
+  <text x="360" y="310" text-anchor="middle" font-size="12" fill="#0F6E56">Prices per 1M tokens from settings Assistant:Pricing (Bicep)</text>
+  <text x="360" y="328" text-anchor="middle" font-size="12" fill="#0F6E56">gpt-5.4-mini: input $0.75 · cached $0.075 · output $4.50</text>
+  <text x="360" y="348" text-anchor="middle" font-size="12" fill="#0F6E56">cost = (uncached × in + cached × cached + out × out) / 1M</text>
+
+  <line x1="280" y1="362" x2="190" y2="402" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+  <line x1="440" y1="362" x2="530" y2="402" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="200" y="384" text-anchor="end" font-size="11" fill="#5F5E5A">save (Managed Identity)</text>
+  <text x="520" y="384" font-size="11" fill="#5F5E5A">return</text>
+
+  <!-- 4a. Table Storage -->
+  <rect x="30" y="404" width="320" height="170" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.75"/>
+  <text x="190" y="427" text-anchor="middle" font-size="14" font-weight="600" fill="#633806">Table Storage: assistantusage</text>
+  <text x="190" y="446" text-anchor="middle" font-size="12" fill="#854F0B">One row per answer, newest first</text>
+  <text x="50" y="472" font-size="12" fill="#633806">PartitionKey</text><text x="140" y="472" font-size="12" fill="#633806">user's oid</text>
+  <text x="50" y="490" font-size="12" fill="#633806">RowKey</text><text x="140" y="490" font-size="12" fill="#633806">reversed ticks _ guid</text>
+  <text x="50" y="508" font-size="12" fill="#633806">AnsweredAt, Model, ModelCalls</text>
+  <text x="50" y="526" font-size="12" fill="#633806">InputTokens, CachedInputTokens,</text>
+  <text x="50" y="544" font-size="12" fill="#633806">OutputTokens, TotalTokens, Cost, Currency</text>
+  <text x="50" y="564" font-size="11" font-style="italic" fill="#854F0B">No question or answer text: it's about money</text>
+
+  <!-- 4b. Response -->
+  <rect x="370" y="404" width="320" height="170" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+  <text x="530" y="427" text-anchor="middle" font-size="14" font-weight="600" fill="#2C2C2A">API response (200)</text>
+  <text x="390" y="450" font-size="11" font-family="Consolas, monospace" fill="#2C2C2A">{ "answer": "On **2026-10-30**",</text>
+  <text x="402" y="466" font-size="11" font-family="Consolas, monospace" fill="#2C2C2A">"usage": {</text>
+  <text x="414" y="482" font-size="11" font-family="Consolas, monospace" fill="#2C2C2A">"inputTokens": 1200,</text>
+  <text x="414" y="498" font-size="11" font-family="Consolas, monospace" fill="#2C2C2A">"cachedInputTokens": 0,</text>
+  <text x="414" y="514" font-size="11" font-family="Consolas, monospace" fill="#2C2C2A">"outputTokens": 40,</text>
+  <text x="414" y="530" font-size="11" font-family="Consolas, monospace" fill="#2C2C2A">"totalTokens": 1240,</text>
+  <text x="414" y="546" font-size="11" font-family="Consolas, monospace" fill="#2C2C2A">"cost": 0.00109, "currency": "USD" } }</text>
+  <text x="390" y="564" font-size="11" font-style="italic" fill="#5F5E5A">A failed save is logged; the answer still returns</text>
+  <line x1="530" y1="574" x2="530" y2="604" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- 5. App mappers -->
+  <rect x="370" y="606" width="320" height="76" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.75"/>
+  <text x="530" y="629" text-anchor="middle" font-size="14" font-weight="600" fill="#0C447C">App mappers</text>
+  <text x="530" y="649" text-anchor="middle" font-size="12" fill="#185FA5">data: DTO → AssistantAnswer + AssistantUsage</text>
+  <text x="530" y="667" text-anchor="middle" font-size="12" fill="#185FA5">presentation: Markdown → text + bold, usage → text</text>
+  <line x1="530" y1="682" x2="530" y2="704" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- 6. Bubble -->
+  <rect x="370" y="706" width="320" height="66" rx="18" fill="#2B2B2B"/>
+  <text x="390" y="732" font-size="14" fill="#FFFFFF">On <tspan font-weight="700">2026-10-30</tspan></text>
+  <text x="390" y="756" font-size="11" fill="#BDBDBD">1,240 tokens · $0.0011</text>
+
+  <!-- Legend -->
+  <text x="30" y="616" font-size="12" font-weight="600" fill="#2C2C2A">Where it lives</text>
+  <rect x="30" y="628" width="14" height="14" rx="3" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+  <text x="52" y="639" font-size="12" fill="#5F5E5A">Assistant/AssistantChat.cs</text>
+  <rect x="30" y="650" width="14" height="14" rx="3" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+  <text x="52" y="661" font-size="12" fill="#5F5E5A">AssistantFunctions.cs, AssistantUsage.cs</text>
+  <rect x="30" y="672" width="14" height="14" rx="3" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.75"/>
+  <text x="52" y="683" font-size="12" fill="#5F5E5A">AssistantUsageLog.cs, resources.bicep</text>
+  <rect x="30" y="694" width="14" height="14" rx="3" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.75"/>
+  <text x="52" y="705" font-size="12" fill="#5F5E5A">feature/vault/.../assistant (KMP)</text>
+  <text x="30" y="736" font-size="11" fill="#5F5E5A">Not counted yet: embedding tokens of the</text>
+  <text x="30" y="752" font-size="11" fill="#5F5E5A">balance search, and questions that fail midway.</text>
+</svg>

@@ -19,6 +19,8 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
    `sum_balances` (code adds up the balances the model kept). ✅
 9. **App screen**: ask a question from the app and show the answer; opened from an assistant
    button in the home screen's top bar. ✅
+10. **Token usage and cost**: every answer saves its tokens and cost to the `assistantusage`
+    table and shows them under the answer. ✅
 
 ## Step 1: Function stub
 
@@ -276,6 +278,29 @@ assistant screen has its own back arrow, like Cards.
 **Checked:** unit tests for the API service, use case and ViewModels; the Android app builds;
 ktlint and Android lint pass. Not run against Azure: until Foundry is provisioned, the API
 answers `503` and the screen says the assistant can't answer right now.
+
+## Step 10: Token usage and cost
+
+**What:** each answer's tokens and cost are saved and shown under the answer. Diagram:
+[assistant-usage-flow.svg](assistant-usage-flow.svg).
+
+- `AssistantChat` adds up the usage of every model call for one question (input, cached input,
+  output tokens) and returns it with the answer (`AssistantReply`).
+- `PostAssistant` prices it with `AssistantPricing` (per 1M tokens, from `Assistant__Pricing__*`
+  in Bicep; gpt-5.4-mini: input $0.75, cached $0.075, output $4.50), saves one row with
+  `AssistantUsageLog` and returns `usage { inputTokens, cachedInputTokens, outputTokens,
+  totalTokens, cost, currency }` with the answer. A failed save is logged; the answer still returns.
+- **Table** `assistantusage`: `PartitionKey` = `oid`, `RowKey` = reversed ticks + guid (newest
+  first), with `AnsweredAt`, `Model`, `ModelCalls`, the token counts, `Cost` (invariant text) and
+  `Currency`. The question and answer aren't stored: they are about the user's money. The Function
+  has **Storage Table Data Contributor** on this table only.
+- **App:** each answer bubble ends with `1,240 tokens · $0.0011`. Answers also lose their Markdown
+  marks: `**bold**` shows in bold, headings, code marks and bullets become plain text.
+
+**Not counted yet:** the embedding tokens of `search_balances`, and questions that fail midway.
+
+**Prices change:** update `assistantPricing` in `resources.bicep` and provision. On Foundry, use
+its own prices; with provisioned throughput the cost per answer is only an estimate.
 
 ## Stopgap: the OpenAI API while Foundry is blocked
 
