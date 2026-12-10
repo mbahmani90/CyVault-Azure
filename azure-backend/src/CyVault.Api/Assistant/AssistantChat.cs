@@ -9,7 +9,9 @@ namespace CyVault.Api.Assistant;
 /// runs each tool it asks for (here, in the Function, for the signed-in user only), sends the
 /// results back, and repeats until the model answers. Diagram: docs/rag-flow-azure.svg, part B.
 /// </summary>
-public sealed class AssistantChat(ChatClient? client, AssistantTools tools, ILogger<AssistantChat> logger)
+/// <param name="clock">Gives the model today's date; the evals fix it so "this month" never drifts.</param>
+public sealed class AssistantChat(
+    ChatClient? client, IAssistantToolRunner tools, TimeProvider clock, ILogger<AssistantChat> logger)
 {
     /// <summary>Most model calls for one question; the last one must answer, with no more tools.</summary>
     public const int MaxRounds = 5;
@@ -37,7 +39,7 @@ public sealed class AssistantChat(ChatClient? client, AssistantTools tools, ILog
     {
         if (client is null) throw new InvalidOperationException("No assistant model is configured.");
 
-        var today = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var today = clock.GetUtcNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         List<ChatMessage> messages =
         [
             new SystemChatMessage(string.Format(CultureInfo.InvariantCulture, Instructions, today)),

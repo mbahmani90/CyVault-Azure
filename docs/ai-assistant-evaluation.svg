@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 800" width="1100" height="800" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <style>
+      .box { fill: #ffffff; stroke: #7b1fa2; stroke-width: 2; rx: 12; }
+      .ci { fill: #f3e5f5; stroke: #7b1fa2; stroke-width: 2; }
+      .exact { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 2; }
+      .judge { fill: #e3f2fd; stroke: #1565c0; stroke-width: 2; }
+      .result { fill: #fff8e1; stroke: #f9a825; stroke-width: 2; }
+      .later { fill: #fafafa; stroke: #9e9e9e; stroke-width: 2; stroke-dasharray: 8 6; }
+      .h { font-size: 17px; font-weight: 600; fill: #212121; }
+      .t { font-size: 14px; fill: #424242; }
+      .m { font-size: 13px; fill: #424242; font-family: Consolas, Menlo, monospace; }
+      .s { font-size: 12px; fill: #757575; }
+      .line { stroke: #555; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .dline { stroke: #9e9e9e; stroke-width: 2; fill: none; stroke-dasharray: 6 5; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1100" height="800" fill="#ffffff"/>
+  <text x="550" y="38" text-anchor="middle" font-size="24" font-weight="700" fill="#212121">How the AI assistant is evaluated</text>
+
+  <!-- Trigger row -->
+  <rect class="ci" x="40" y="65" width="300" height="60" rx="12"/>
+  <text class="h" x="60" y="90">Pull request</text>
+  <text class="m" x="60" y="111">changes Assistant/** or evals/**</text>
+
+  <rect class="ci" x="400" y="65" width="300" height="60" rx="12"/>
+  <text class="h" x="420" y="90">GitHub Actions: assistant-evals</text>
+  <text class="m" x="420" y="111">permissions: models: read</text>
+
+  <rect class="ci" x="760" y="65" width="300" height="60" rx="12"/>
+  <text class="h" x="780" y="90">dotnet test</text>
+  <text class="m" x="780" y="111">CyVault.Api.Evals (xUnit)</text>
+
+  <path class="line" d="M340,95 L398,95"/>
+  <path class="line" d="M700,95 L758,95"/>
+  <path class="line" d="M910,125 L910,145 L160,145 L160,163"/>
+
+  <!-- 1 Golden set -->
+  <rect class="box" x="40" y="165" width="240" height="260" rx="12"/>
+  <text class="h" x="58" y="192">1. Golden set</text>
+  <text class="m" x="58" y="216">evals/golden.json</text>
+  <text class="t" x="58" y="246">Each case holds:</text>
+  <text class="t" x="66" y="270">• the question</text>
+  <text class="t" x="66" y="294">• seeded balances</text>
+  <text class="t" x="66" y="318">• expected tool</text>
+  <text class="t" x="66" y="342">• expected arguments</text>
+  <text class="t" x="80" y="362">(category, date range)</text>
+  <text class="t" x="66" y="386">• expected total</text>
+  <text class="s" x="58" y="410">e.g. "fruit this month" → 42.50</text>
+
+  <path class="line" d="M280,295 L328,295"/>
+
+  <!-- 2 Run the assistant -->
+  <rect class="box" x="330" y="165" width="280" height="260" rx="12"/>
+  <text class="h" x="348" y="192">2. Run the assistant</text>
+  <text class="m" x="348" y="218">AssistantChat</text>
+  <text class="m" x="348" y="238">AssistantTools</text>
+  <text class="t" x="348" y="266">against a fake balance store</text>
+  <text class="t" x="348" y="286">filled from the golden case</text>
+  <line x1="348" y1="304" x2="592" y2="304" stroke="#e0e0e0"/>
+  <text class="t" x="348" y="328" font-weight="600">Model under test</text>
+  <text class="t" x="348" y="352">• PR: GitHub Models (free)</text>
+  <text class="t" x="348" y="376">• Nightly: debug azd model</text>
+  <text class="s" x="348" y="400">Captures the tool calls and the answer</text>
+
+  <path class="line" d="M610,240 L658,240"/>
+  <path class="line" d="M610,350 L630,350 L630,382 L658,382"/>
+
+  <!-- 3a Exact checks -->
+  <rect class="exact" x="660" y="165" width="400" height="140" rx="12"/>
+  <text class="h" x="678" y="192">3a. Exact checks (plain xUnit asserts)</text>
+  <text class="t" x="678" y="218">• right tool called</text>
+  <text class="t" x="678" y="242">• right arguments (category, from, to)</text>
+  <text class="t" x="678" y="266">• total in the answer == expected total</text>
+  <text class="s" x="678" y="290">No judge model. Fails the PR on any miss.</text>
+
+  <!-- 3b Judge -->
+  <rect class="judge" x="660" y="320" width="400" height="140" rx="12"/>
+  <text class="h" x="678" y="347">3b. Quality graders</text>
+  <text class="m" x="678" y="369">Microsoft.Extensions.AI.Evaluation</text>
+  <text class="t" x="678" y="395">Relevance · Coherence · Completeness</text>
+  <text class="t" x="678" y="417">Groundedness (answer matches tool data)</text>
+  <text class="s" x="678" y="442">Judge: GitHub Models via GITHUB_TOKEN</text>
+
+  <!-- 4 Results -->
+  <path class="line" d="M860,460 L860,498"/>
+  <path class="line" d="M1060,235 L1080,235 L1080,535 L1062,535"/>
+  <rect class="result" x="560" y="500" width="500" height="120" rx="12"/>
+  <text class="h" x="578" y="527">4. Results</text>
+  <text class="t" x="578" y="553">• dotnet aieval report → HTML, uploaded as a CI artifact</text>
+  <text class="t" x="578" y="577">• Response cache: reruns cost no model calls</text>
+  <text class="t" x="578" y="601">• PR fails if an assert fails or a score is under 4 / 5</text>
+
+  <!-- Legend -->
+  <rect class="exact" x="40" y="500" width="22" height="16" rx="3"/>
+  <text class="t" x="72" y="513">Exact: is it correct?</text>
+  <rect class="judge" x="40" y="530" width="22" height="16" rx="3"/>
+  <text class="t" x="72" y="543">Judge: is it well said?</text>
+  <rect class="ci" x="40" y="560" width="22" height="16" rx="3"/>
+  <text class="t" x="72" y="573">CI</text>
+  <rect class="later" x="40" y="590" width="22" height="16" rx="3"/>
+  <text class="t" x="72" y="603">Later, when Foundry is available</text>
+
+  <!-- Later with Foundry -->
+  <rect class="later" x="40" y="650" width="1020" height="125" rx="12"/>
+  <text class="h" x="60" y="678" fill="#616161">Later, with Foundry (same test project, no rewrite)</text>
+  <text class="t" x="60" y="706">• Judge model → the Foundry deployment instead of GitHub Models</text>
+  <text class="t" x="60" y="730">• Add safety graders: harmful content, jailbreak attempts, protected material</text>
+  <text class="t" x="60" y="754">• Ongoing evaluation of production traces in Application Insights, with Foundry dashboards</text>
+  <path class="dline" d="M810,650 L810,622"/>
+</svg>

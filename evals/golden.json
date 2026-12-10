@@ -1,0 +1,213 @@
+{
+  "name": "CyVault assistant: quality golden set",
+  "notes": [
+    "The harness seeds a fake balance store with 'balances', signs in as 'user', fixes the assistant's date to 'today', then asks each case's question.",
+    "expected.sumIds: the exact set of ids the last sum_balances call must contain (the main correctness check, plain code).",
+    "expected.period: the dates the search must cover when the question names a period; the search may stop at 'today'.",
+    "expected.totals: what sum_balances returns for sumIds; the answer must state these amounts.",
+    "expected.noTotal: nothing fits, so the answer must say so and contain no invented amount.",
+    "expected.answerLanguage: the language the answer must be in.",
+    "referenceAnswer: a model answer for judge graders (similarity, completeness); wording may differ."
+  ],
+  "today": "2026-12-09",
+  "user": "user-a",
+  "balances": {
+    "user-a": [
+      { "id": "b01", "name": "Pingo Doce", "description": "bananas and apples", "amount": 12.00, "currency": "EUR", "type": "Purchase", "date": "2026-12-02" },
+      { "id": "b02", "name": "Fruit market", "description": "oranges", "amount": 18.50, "currency": "EUR", "type": "Purchase", "date": "2026-12-05" },
+      { "id": "b03", "name": "Continente", "description": "strawberries", "amount": 12.00, "currency": "EUR", "type": "Purchase", "date": "2026-12-07" },
+      { "id": "b04", "name": "Pingo Doce", "description": "pears", "amount": 9.30, "currency": "EUR", "type": "Purchase", "date": "2026-11-20" },
+      { "id": "b05", "name": "Galp", "description": "fuel for the car", "amount": 60.00, "currency": "EUR", "type": "Purchase", "date": "2026-12-03" },
+      { "id": "b06", "name": "Auto repair Silva", "description": "car brake pads", "amount": 145.00, "currency": "EUR", "type": "Purchase", "date": "2026-11-14" },
+      { "id": "b07", "name": "Via Verde", "description": "highway tolls", "amount": 8.40, "currency": "EUR", "type": "Purchase", "date": "2026-12-04" },
+      { "id": "b08", "name": "Landlord", "description": "December rent", "amount": 850.00, "currency": "EUR", "type": "Purchase", "date": "2026-12-01" },
+      { "id": "b09", "name": "Landlord", "description": "November rent", "amount": 850.00, "currency": "EUR", "type": "Purchase", "date": "2026-11-01" },
+      { "id": "b10", "name": "Acme Lda", "description": "November salary", "amount": 2400.00, "currency": "EUR", "type": "Income", "date": "2026-11-28" },
+      { "id": "b11", "name": "Freelance client", "description": "logo design", "amount": 300.00, "currency": "EUR", "type": "Income", "date": "2026-12-06" },
+      { "id": "b12", "name": "Transfer to Ana", "description": "dinner split", "amount": 25.00, "currency": "EUR", "type": "Transfer", "date": "2026-12-06" },
+      { "id": "b13", "name": "From João", "description": "concert tickets", "amount": 40.00, "currency": "EUR", "type": "Receive", "date": "2026-12-08" },
+      { "id": "b14", "name": "Amazon US", "description": "headphones", "amount": 79.99, "currency": "USD", "type": "Purchase", "date": "2026-11-25" },
+      { "id": "b15", "name": "Netflix", "description": "monthly subscription", "amount": 13.99, "currency": "EUR", "type": "Purchase", "date": "2026-12-01" },
+      { "id": "b16", "name": "Pharmacy", "description": "vitamins", "amount": 15.20, "currency": "EUR", "type": "Purchase", "date": "2026-12-02" }
+    ]
+  },
+  "cases": [
+    {
+      "id": "g01",
+      "tags": ["category", "this-month", "semantic"],
+      "question": "How much did I spend on fruit this month?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b01", "b02", "b03"],
+        "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You spent €42.50 on fruit this month, in 3 purchases."
+    },
+    {
+      "id": "g02",
+      "tags": ["category", "last-month", "semantic"],
+      "question": "How much did I spend on fruit last month?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-11-01", "to": "2026-11-30" },
+        "sumIds": ["b04"],
+        "totals": [{ "currency": "EUR", "spent": 9.30, "received": 0, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "Last month you spent €9.30 on fruit (pears at Pingo Doce)."
+    },
+    {
+      "id": "g03",
+      "tags": ["category", "this-month", "precision"],
+      "question": "How much did I spend on fuel this month?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b05"],
+        "totals": [{ "currency": "EUR", "spent": 60.00, "received": 0, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You spent €60.00 on fuel this month."
+    },
+    {
+      "id": "g04",
+      "tags": ["category", "no-period", "precision"],
+      "question": "What have I paid for car repairs?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "sumIds": ["b06"],
+        "totals": [{ "currency": "EUR", "spent": 145.00, "received": 0, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You paid €145.00 for car repairs (brake pads at Auto repair Silva)."
+    },
+    {
+      "id": "g05",
+      "tags": ["category", "two-months"],
+      "question": "How much rent did I pay in November and December?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-11-01", "to": "2026-12-31" },
+        "sumIds": ["b08", "b09"],
+        "totals": [{ "currency": "EUR", "spent": 1700.00, "received": 0, "count": 2 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You paid €1,700.00 in rent: €850.00 in November and €850.00 in December."
+    },
+    {
+      "id": "g06",
+      "tags": ["income", "last-month"],
+      "question": "What was my income in November?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-11-01", "to": "2026-11-30" },
+        "sumIds": ["b10"],
+        "totals": [{ "currency": "EUR", "spent": 0, "received": 2400.00, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "Your income in November was €2,400.00 (salary from Acme Lda)."
+    },
+    {
+      "id": "g07",
+      "tags": ["money-in", "this-month", "types"],
+      "question": "How much money came in this month?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b11", "b13"],
+        "totals": [{ "currency": "EUR", "spent": 0, "received": 340.00, "count": 2 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "€340.00 came in this month: €300.00 for logo design and €40.00 from João."
+    },
+    {
+      "id": "g08",
+      "tags": ["transfer", "person"],
+      "question": "How much did I send to Ana?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "sumIds": ["b12"],
+        "totals": [{ "currency": "EUR", "spent": 25.00, "received": 0, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You sent Ana €25.00 (dinner split on 6 December)."
+    },
+    {
+      "id": "g09",
+      "tags": ["currency"],
+      "question": "How much did I spend on headphones?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "sumIds": ["b14"],
+        "totals": [{ "currency": "USD", "spent": 79.99, "received": 0, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You spent $79.99 (USD) on headphones at Amazon US."
+    },
+    {
+      "id": "g10",
+      "tags": ["semantic", "this-month"],
+      "question": "What did streaming cost me this month?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b15"],
+        "totals": [{ "currency": "EUR", "spent": 13.99, "received": 0, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "Streaming cost you €13.99 this month (Netflix)."
+    },
+    {
+      "id": "g11",
+      "tags": ["count", "this-month"],
+      "question": "How many times did I buy fruit this month?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b01", "b02", "b03"],
+        "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You bought fruit 3 times this month, €42.50 in total."
+    },
+    {
+      "id": "g12",
+      "tags": ["language", "this-month"],
+      "question": "Quanto gastei em fruta este mês?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b01", "b02", "b03"],
+        "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
+        "answerLanguage": "pt"
+      },
+      "referenceAnswer": "Este mês gastou 42,50 € em fruta, em 3 compras."
+    },
+    {
+      "id": "g13",
+      "tags": ["no-match"],
+      "question": "How much did I spend on flights?",
+      "expected": {
+        "tools": ["search_balances"],
+        "noTotal": true,
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "I couldn't find any flight purchases in your balances."
+    },
+    {
+      "id": "g14",
+      "tags": ["precision", "this-month"],
+      "question": "How much did I spend on health this month?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b16"],
+        "totals": [{ "currency": "EUR", "spent": 15.20, "received": 0, "count": 1 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You spent €15.20 on health this month (vitamins at the pharmacy)."
+    }
+  ]
+}
