@@ -1,3 +1,4 @@
+using System.ClientModel;
 using Azure.AI.OpenAI;
 using Azure.Core;
 using Azure.Data.Tables;
@@ -25,6 +26,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Identity.Web;
+using OpenAI;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
 
@@ -52,17 +54,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddSingleton(_ => CreateAvatarContainer(builder.Configuration.GetSection("AvatarStorage")));
 builder.Services.AddSingleton(_ => CreateBalanceTable(builder.Configuration.GetSection("BalanceStorage")));
-var foundry = CreateFoundryClient(builder.Configuration.GetSection("Assistant"));
+var models = CreateModelClient(builder.Configuration.GetSection("Assistant"));
 builder.Services.AddSingleton(sp => new TextEmbeddings(
     Deployment(builder.Configuration.GetSection("Assistant"), "EmbeddingDeployment") is { } embeddingModel
-        ? foundry?.GetEmbeddingClient(embeddingModel)
+        ? models?.GetEmbeddingClient(embeddingModel)
         : null,
     sp.GetRequiredService<ILogger<TextEmbeddings>>()));
 builder.Services.AddSingleton(sp => new AssistantTools(
     sp.GetRequiredService<AiSearchBalanceIndex>(), sp.GetRequiredService<IBalanceRepository>()));
 builder.Services.AddSingleton(sp => new AssistantChat(
     Deployment(builder.Configuration.GetSection("Assistant"), "Deployment") is { } chatModel
-        ? foundry?.GetChatClient(chatModel)
+        ? models?.GetChatClient(chatModel)
         : null,
     sp.GetRequiredService<AssistantTools>(),
     TimeProvider.System,
@@ -112,17 +114,29 @@ builder.Services.AddSingleton(sp => new SignInSessions(
 
 builder.Build().Run();
 
-// The Foundry resource with the assistant's models, reached with the Managed Identity in Azure
-// (or `az login` locally); key login is off. Without an endpoint (local runs against Azurite) the
-// assistant has no model and balances aren't embedded. The SDK retries busy (429) and failed (5xx)
-// calls itself; the timeout stops one slow call from holding the request.
-static AzureOpenAIClient? CreateFoundryClient(IConfigurationSection config)
+// Where the assistant's models run. Normally the Foundry resource, reached with the Managed
+// Identity in Azure (or `az login` locally); key login is off. While Foundry can't be created
+// (Assistant:Provider = "openai"), the OpenAI API instead, with the key the Functions host reads
+// from Key Vault. Without an endpoint or key (local runs against Azurite) the assistant has no
+// model and balances aren't embedded. The SDK retries busy (429) and failed (5xx) calls itself;
+// the timeout stops one slow call from holding the request.
+static OpenAIClient? CreateModelClient(IConfigurationSection config)
 {
+    var timeout = TimeSpan.FromSeconds(30);
+
+    if (string.Equals(config["Provider"], "openai", StringComparison.OrdinalIgnoreCase))
+    {
+        var key = config["OpenAIApiKey"];
+        // An unresolved Key Vault reference (secret not set yet, or no access) stays as its text.
+        if (string.IsNullOrEmpty(key) || key.StartsWith("@Microsoft.KeyVault", StringComparison.Ordinal)) return null;
+        return new OpenAIClient(new ApiKeyCredential(key), new OpenAIClientOptions { NetworkTimeout = timeout });
+    }
+
     var endpoint = config["Endpoint"];
     if (string.IsNullOrEmpty(endpoint)) return null;
 
     return new AzureOpenAIClient(
-        new Uri(endpoint), new DefaultAzureCredential(), new AzureOpenAIClientOptions { NetworkTimeout = TimeSpan.FromSeconds(30) });
+        new Uri(endpoint), new DefaultAzureCredential(), new AzureOpenAIClientOptions { NetworkTimeout = timeout });
 }
 
 static string? Deployment(IConfigurationSection config, string key) =>

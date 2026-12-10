@@ -28,6 +28,10 @@ param googleProjectId string = ''
 @description('Number of that Google project, for its workload identity pool.')
 param googleProjectNumber string = ''
 
+@allowed(['foundry', 'openai'])
+@description('Where the assistant\'s models run. "openai" is a stopgap while Foundry can\'t be created; set ASSISTANT_PROVIDER per azd environment.')
+param assistantProvider string = 'foundry'
+
 var tags = { 'azd-env-name': environmentName }
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -49,6 +53,7 @@ module resources 'resources.bicep' = {
     entraApiClientId: entraApiClientId
     googleProjectId: googleProjectId
     googleProjectNumber: googleProjectNumber
+    assistantProvider: assistantProvider
   }
 }
 
@@ -57,8 +62,11 @@ output AZURE_FUNCTION_APP_NAME string = resources.outputs.functionAppName
 output API_BASE_URL string = resources.outputs.apiBaseUrl
 output AVATAR_STORAGE_BLOB_URI string = resources.outputs.avatarBlobServiceUri
 output FUNCTION_PRINCIPAL_ID string = resources.outputs.functionPrincipalId
+output ASSISTANT_PROVIDER string = resources.outputs.assistantProvider
 output ASSISTANT_ENDPOINT string = resources.outputs.assistantEndpoint
 output ASSISTANT_DEPLOYMENT string = resources.outputs.assistantDeployment
 output EMBEDDING_DEPLOYMENT string = resources.outputs.embeddingDeployment
 output SEARCH_ENDPOINT string = resources.outputs.searchEndpoint
+output KEY_VAULT_NAME string = resources.outputs.keyVaultName
+output OPENAI_KEY_SECRET_NAME string = resources.outputs.openAIKeySecretName
 output AZURE_TENANT_ID string = tenant().tenantId

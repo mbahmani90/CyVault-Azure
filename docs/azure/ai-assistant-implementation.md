@@ -276,3 +276,32 @@ assistant screen has its own back arrow, like Cards.
 **Checked:** unit tests for the API service, use case and ViewModels; the Android app builds;
 ktlint and Android lint pass. Not run against Azure: until Foundry is provisioned, the API
 answers `503` and the screen says the assistant can't answer right now.
+
+## Stopgap: the OpenAI API while Foundry is blocked
+
+**Why:** creating the Foundry resource fails with `715-123420` ("unusual activity"), a block on
+the whole subscription that only Microsoft support can lift (ticket 2612060050001058). Until
+then the debug environment calls the same models on the OpenAI API.
+
+**What:**
+- Bicep has a switch, `assistantProvider` (`ASSISTANT_PROVIDER` per azd environment,
+  `foundry` by default). With `openai`:
+  - no Foundry resource and no Foundry roles, so `azd provision` doesn't hit the block;
+  - the Function gets **Key Vault Secrets User** and reads the key through a Key Vault
+    reference (`Assistant__OpenAIApiKey` → secret `openai-api-key`);
+  - the developer gets **Key Vault Secrets Officer** to put the key in the vault.
+- `Program.cs` builds one `OpenAIClient`: `AzureOpenAIClient` with the Managed Identity for
+  Foundry, or the plain `OpenAIClient` with the key. Chat and embeddings use the same model names
+  (`gpt-5.4-mini`, `text-embedding-3-small`), so the vectors in AI Search stay the same size.
+- No key without the secret: an unresolved Key Vault reference leaves the assistant off (`503`).
+- The mobile app doesn't change: it still calls `POST /me/assistant` with its Entra token. The
+  key never leaves the backend.
+
+**Set up (debug only):**
+1. `azd env set ASSISTANT_PROVIDER openai -e debug`
+2. `azd provision -e debug`, then put the key in the vault yourself:
+   `az keyvault secret set --vault-name <KEY_VAULT_NAME> --name openai-api-key --value <key>`
+3. `azd deploy -e debug`
+
+**Back to Foundry** once support lifts the block: `azd env set ASSISTANT_PROVIDER foundry -e debug`,
+provision, delete the `openai-api-key` secret and revoke the key on the OpenAI platform.
