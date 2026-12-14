@@ -14,7 +14,8 @@ The `assistant/` package in `:feature:vault`
 - DI: `assistant/di/AssistantModule.kt`, in the `UserSession` scope.
 - Strings: `feature/vault/src/commonMain/composeResources/values/strings.xml`. Test tags: `AssistantTags.kt`.
 - Backend: `azure-backend/src/CyVault.Api/Assistant/` (tool loop, tools over the user's balances, usage log,
-  feedback store), with prompt versions and evals in `evals/`.
+  feedback store, prompt versions in `AssistantPrompts.cs`: a default for every model plus per-model
+  overrides), with evals in `evals/`.
 - Docs: `docs/azure/ai-assistant-implementation.md` and the `assistant-*.svg` / `ai-assistant-eval-*.svg` diagrams.
 
 ## API

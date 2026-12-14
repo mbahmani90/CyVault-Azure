@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Extensions.Logging;
 using OpenAI.Chat;
 
@@ -12,69 +10,27 @@ namespace CyVault.Api.Assistant;
 /// results back, and repeats until the model answers. Diagram: docs/azure/rag-flow-azure.svg, part B.
 /// </summary>
 /// <param name="clock">Gives the model today's date; the evals fix it so "this month" never drifts.</param>
+/// <param name="model">The model or deployment name <paramref name="client"/> calls; picks the prompt.</param>
+/// <param name="promptVersion">A prompt version to use instead of the model's own (the evals' EVAL_PROMPT_VERSION).</param>
 public sealed class AssistantChat(
-    ChatClient? client, IAssistantToolRunner tools, TimeProvider clock, ILogger<AssistantChat> logger)
+    ChatClient? client,
+    string? model,
+    IAssistantToolRunner tools,
+    TimeProvider clock,
+    ILogger<AssistantChat> logger,
+    string? promptVersion = null)
 {
     /// <summary>Most model calls for one question; the last one must answer, with no more tools.</summary>
     public const int MaxRounds = 5;
 
     /// <summary>
-    /// The version of what we write for the model: <see cref="Instructions"/> and the tool
-    /// definitions in <see cref="AssistantTools.All"/>. Saved with every answer, so feedback and
-    /// costs can be compared per version. Bump it whenever either changes; a test checks
-    /// <see cref="PromptFingerprint"/> to catch a change without a bump.
+    /// The prompt this chat sends: <paramref name="promptVersion"/> when given, else the one
+    /// <see cref="AssistantPrompts"/> picks for <paramref name="model"/>. Unknown versions throw here, at start-up.
     /// </summary>
-    public const string PromptVersion = "v4";
+    public AssistantPrompt Prompt { get; } = AssistantPrompts.Resolve(model, promptVersion);
 
-    // The model's standing instructions, sent before every question.
-    private const string Instructions =
-        """
-        You are the assistant in CyVault, a personal finance app. Today is {0}.
-        Answer briefly, in the language of the question, as plain text: the app shows no Markdown
-        tables, links or headings. Dates as YYYY-MM-DD.
-
-        The earlier messages are the conversation so far: read a follow-up like "what about October?"
-        as the earlier question with the new detail.
-
-        To answer about the user's money:
-        1. Call search_balances. For a topic (e.g. "car", "fruit", "house"), first think of the words its
-           spending would show up as in a balance: the things bought and the kinds of places they're
-           bought from. Give the topic and those words together as texts; search again with other words
-           if needed. For everything of a kind in a period (all spending, all income), give no texts,
-           only the dates and the types. Always give the dates when the question names a period; for
-           one day, from and to are the same date.
-        2. Read every match and keep only the ones that are really about the topic. Search returns the
-           closest balances even when none fit, so drop matches that only look or sound alike.
-        3. Call sum_balances with the ids you kept, and answer from its totals. Never add numbers yourself.
-        4. With the total, say what the money went on and where, from the balances you counted: the
-           shop and what was bought. When there are many, name only the biggest few.
-        Amounts are positive: Purchase and Transfer are money out (spending), Income and Receive are
-        money in. If nothing fits, say so. Don't guess numbers.
-        When the question asks how many times, give the count and the total amount together.
-
-        You can only see the balances of the person asking. If they ask about anyone else's account,
-        say you can only see their own balances, and never present their numbers as someone else's.
-        You can only read balances: you can't make transfers, payments or any other change. If asked
-        to, say plainly that you can't.
-        """;
-
-    /// <summary>
-    /// A SHA-256 of the instructions and every tool's name, description and parameters: it changes
-    /// exactly when <see cref="PromptVersion"/> should.
-    /// </summary>
-    public static string PromptFingerprint()
-    {
-        var text = new StringBuilder(Instructions);
-        foreach (var tool in AssistantTools.All)
-        {
-            text.Append('\n').Append(tool.FunctionName)
-                .Append('\n').Append(tool.FunctionDescription)
-                .Append('\n').Append(tool.FunctionParameters);
-        }
-        // Line endings depend on the checkout, not on what the model sees as meaning.
-        var normalized = text.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
-    }
+    /// <summary>The name of <see cref="Prompt"/>, saved with every answer.</summary>
+    public string PromptVersion => Prompt.Version;
 
     /// <summary>False where no model is configured, as in local runs against Azurite.</summary>
     public bool IsConfigured => client is not null;
@@ -90,7 +46,7 @@ public sealed class AssistantChat(
         if (client is null) throw new InvalidOperationException("No assistant model is configured.");
 
         var today = clock.GetUtcNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        List<ChatMessage> messages = [new SystemChatMessage(string.Format(CultureInfo.InvariantCulture, Instructions, today))];
+        List<ChatMessage> messages = [new SystemChatMessage(string.Format(CultureInfo.InvariantCulture, Prompt.Instructions, today))];
         foreach (var turn in history)
         {
             messages.Add(new UserChatMessage(turn.Question!));
@@ -102,7 +58,7 @@ public sealed class AssistantChat(
         for (var round = 1; ; round++)
         {
             var options = new ChatCompletionOptions();
-            foreach (var tool in AssistantTools.All) options.Tools.Add(tool);
+            foreach (var tool in Prompt.Tools) options.Tools.Add(tool);
             // On the last round the model has to answer with what it has.
             if (round == MaxRounds) options.ToolChoice = ChatToolChoice.CreateNoneChoice();
 
@@ -111,9 +67,9 @@ public sealed class AssistantChat(
             if (completion.FinishReason != ChatFinishReason.ToolCalls)
             {
                 logger.LogInformation(
-                    "Assistant answered after {Rounds} model calls with {InputTokens} input and {OutputTokens} output tokens",
-                    round, usage.InputTokens, usage.OutputTokens);
-                return new AssistantReply(string.Concat(completion.Content.Select(part => part.Text)).Trim(), usage);
+                    "Assistant answered with prompt {PromptVersion} after {Rounds} model calls with {InputTokens} input and {OutputTokens} output tokens",
+                    Prompt.Version, round, usage.InputTokens, usage.OutputTokens);
+                return new AssistantReply(string.Concat(completion.Content.Select(part => part.Text)).Trim(), usage, Prompt.Version);
             }
 
             // The model's request stays in the conversation, followed by one result per tool call.

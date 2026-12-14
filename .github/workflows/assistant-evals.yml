@@ -20,8 +20,15 @@
 #     sign-in, AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID (the debug environment).
 # Optional variables: EVAL_CHAT_MODEL / EVAL_CHAT_DEPLOYMENT, EVAL_EMBEDDING_MODEL /
 # EVAL_EMBEDDING_DEPLOYMENT and EVAL_JUDGE_MODEL / EVAL_JUDGE_DEPLOYMENT.
+# The "model" input overrides EVAL_CHAT_MODEL and EVAL_CHAT_DEPLOYMENT for one run, so one prompt
+# version can be tested against several models; on "default", the variables (or gpt-5.4-mini) apply.
+# The "prompt" input sets EVAL_PROMPT_VERSION; on "auto" the model gets the prompt the app would give
+# it (its override in AssistantPrompts.cs, else the default).
 # Without either, only the checks' own tests run and the model jobs are skipped with a note.
 name: Assistant evals
+run-name: >-
+  Assistant evals · ${{ inputs.model || 'default' }} model ·
+  prompt ${{ inputs.prompt || 'auto' }} · ${{ inputs.sets }}
 
 on:
   workflow_dispatch:
@@ -31,6 +38,35 @@ on:
         type: choice
         default: both
         options: [both, golden, safety]
+      # OpenAI chat models; with Foundry the pick also needs a deployment of that name. A model
+      # OpenAI has retired fails on its first call: take it off the list.
+      model:
+        description: Chat model to test
+        type: choice
+        default: default
+        options:
+          - default
+          - gpt-5.4
+          - gpt-5.4-mini
+          - gpt-5.4-nano
+          - gpt-5.2
+          - gpt-5.1
+          - gpt-5
+          - gpt-5-mini
+          - gpt-5-nano
+          - gpt-4.1
+          - gpt-4.1-mini
+          - gpt-4.1-nano
+          - gpt-4o
+          - gpt-4o-mini
+          - o3
+          - o4-mini
+      # The names in AssistantPrompts.All: add a version here when it's added there.
+      prompt:
+        description: Prompt version to test
+        type: choice
+        default: auto
+        options: [auto, v4]
 
 concurrency:
   group: assistant-evals-${{ github.ref }}
@@ -44,8 +80,9 @@ env:
   OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
   EVAL_FOUNDRY_ENDPOINT: ${{ vars.EVAL_FOUNDRY_ENDPOINT }}
   EVAL_FOUNDRY_PROJECT: ${{ vars.EVAL_FOUNDRY_PROJECT }}
-  EVAL_CHAT_MODEL: ${{ vars.EVAL_CHAT_MODEL }}
-  EVAL_CHAT_DEPLOYMENT: ${{ vars.EVAL_CHAT_DEPLOYMENT }}
+  EVAL_CHAT_MODEL: ${{ inputs.model != 'default' && inputs.model || vars.EVAL_CHAT_MODEL }}
+  EVAL_CHAT_DEPLOYMENT: ${{ inputs.model != 'default' && inputs.model || vars.EVAL_CHAT_DEPLOYMENT }}
+  EVAL_PROMPT_VERSION: ${{ inputs.prompt != 'auto' && inputs.prompt || '' }}
   EVAL_EMBEDDING_MODEL: ${{ vars.EVAL_EMBEDDING_MODEL }}
   EVAL_EMBEDDING_DEPLOYMENT: ${{ vars.EVAL_EMBEDDING_DEPLOYMENT }}
   EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
@@ -92,7 +129,14 @@ jobs:
           esac
           echo "provider=$provider" >> "$GITHUB_OUTPUT"
           echo "sets=$sets" >> "$GITHUB_OUTPUT"
-          echo "Provider: $provider · sets: $sets"
+          # The model the runner will use: the same fallbacks as EvalModels.cs.
+          if [ "$provider" = foundry ]; then model="${EVAL_CHAT_DEPLOYMENT:-gpt-5.4-mini}"
+          else model="${EVAL_CHAT_MODEL:-gpt-5.4-mini}"; fi
+          prompt="${EVAL_PROMPT_VERSION:-auto}"
+          echo "Provider: $provider · model: $model · prompt: $prompt · sets: $sets"
+          if [ "$provider" != none ]; then
+            echo "Chat model: \`$model\` ($provider) · prompt: \`$prompt\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   run:
     name: Run ${{ matrix.set }}

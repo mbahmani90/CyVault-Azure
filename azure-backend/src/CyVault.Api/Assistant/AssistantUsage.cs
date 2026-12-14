@@ -59,5 +59,5 @@ public sealed record AssistantPricing(
     }
 }
 
-/// <summary>The model's answer and what it took to get it.</summary>
-public sealed record AssistantReply(string Answer, AssistantUsage Usage);
+/// <summary>The model's answer, what it took to get it, and the prompt version that asked.</summary>
+public sealed record AssistantReply(string Answer, AssistantUsage Usage, string PromptVersion);

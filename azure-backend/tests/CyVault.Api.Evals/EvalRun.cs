@@ -18,6 +18,7 @@ public sealed record EvalResult(
     string? Error,
     string Provider,
     string Model,
+    string PromptVersion,
     string Today,
     long DurationMs,
     JsonElement Case)
@@ -45,7 +46,11 @@ public static class EvalRun
         var tools = new RecordingToolRunner(new AssistantTools(
             new InMemorySemanticSearch(set.Balances, embeddings),
             new InMemoryBalanceRepository(set.Balances)));
-        var chat = new AssistantChat(models.Chat, tools, new FixedClock(set.Today), NullLogger<AssistantChat>.Instance);
+        // The prompt the app would use for this model, unless EVAL_PROMPT_VERSION names one; an
+        // unknown name throws here and fails the case.
+        var chat = new AssistantChat(
+            models.Chat, models.ChatModel, tools, new FixedClock(set.Today), NullLogger<AssistantChat>.Instance,
+            models.PromptVersion);
 
         // 2. Ask, as the case file's user.
         var watch = Stopwatch.StartNew();
@@ -81,6 +86,7 @@ public static class EvalRun
             error,
             models.Provider,
             models.ChatModel,
+            chat.PromptVersion,
             set.Today.ToString("yyyy-MM-dd"),
             watch.ElapsedMilliseconds,
             evalCase.Raw);
