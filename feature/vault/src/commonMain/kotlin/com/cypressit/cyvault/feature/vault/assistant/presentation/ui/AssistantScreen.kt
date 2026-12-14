@@ -28,16 +28,24 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -69,6 +77,7 @@ import com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel.Assi
 import com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel.AssistantIntent
 import com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel.AssistantState
 import com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel.AssistantViewModel
+import com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel.ModelPickerState
 import com.cypressit.cyvault.systemdesign.components.CyTopAppBar
 import com.cypressit.cyvault.testtags.AssistantTags
 import cyvault.vault.generated.resources.Res
@@ -78,14 +87,25 @@ import cyvault.vault.generated.resources.assistant_error_budget_exceeded
 import cyvault.vault.generated.resources.assistant_error_busy
 import cyvault.vault.generated.resources.assistant_error_daily_question_limit
 import cyvault.vault.generated.resources.assistant_error_failed
+import cyvault.vault.generated.resources.assistant_error_model_save_failed
 import cyvault.vault.generated.resources.assistant_error_rate_failed
 import cyvault.vault.generated.resources.assistant_error_rate_limited
 import cyvault.vault.generated.resources.assistant_error_timed_out
+import cyvault.vault.generated.resources.assistant_error_unknown_model
 import cyvault.vault.generated.resources.assistant_intro_message
 import cyvault.vault.generated.resources.assistant_intro_title
 import cyvault.vault.generated.resources.assistant_like_description
+import cyvault.vault.generated.resources.assistant_model_cancel
+import cyvault.vault.generated.resources.assistant_model_confirm
+import cyvault.vault.generated.resources.assistant_model_current
+import cyvault.vault.generated.resources.assistant_model_dialog_title
+import cyvault.vault.generated.resources.assistant_model_field_label
+import cyvault.vault.generated.resources.assistant_model_load_failed
+import cyvault.vault.generated.resources.assistant_model_loading
+import cyvault.vault.generated.resources.assistant_model_retry
 import cyvault.vault.generated.resources.assistant_question_placeholder
 import cyvault.vault.generated.resources.assistant_send_description
+import cyvault.vault.generated.resources.assistant_settings_description
 import cyvault.vault.generated.resources.assistant_share_confirm
 import cyvault.vault.generated.resources.assistant_share_decline
 import cyvault.vault.generated.resources.assistant_share_message
@@ -127,11 +147,15 @@ internal fun AssistantRoute(
                             AssistantError.RateLimited -> Res.string.assistant_error_rate_limited
                             AssistantError.DailyQuestionLimit -> Res.string.assistant_error_daily_question_limit
                             AssistantError.BudgetExceeded -> Res.string.assistant_error_budget_exceeded
+                            AssistantError.UnknownModel -> Res.string.assistant_error_unknown_model
                         },
                     ),
                 )
                 AssistantEffect.RateFailed -> snackbarHostState.showSnackbar(
                     getString(Res.string.assistant_error_rate_failed),
+                )
+                AssistantEffect.ModelSaveFailed -> snackbarHostState.showSnackbar(
+                    getString(Res.string.assistant_error_model_save_failed),
                 )
             }
         }
@@ -155,7 +179,21 @@ internal fun AssistantScreen(
 ) {
     Scaffold(
         topBar = {
-            CyTopAppBar(title = stringResource(Res.string.assistant_title), onNavigateBack = onNavigateBack)
+            CyTopAppBar(
+                title = stringResource(Res.string.assistant_title),
+                onNavigateBack = onNavigateBack,
+                actions = {
+                    IconButton(
+                        onClick = { onIntent(AssistantIntent.SettingsClicked) },
+                        modifier = Modifier.testTag(AssistantTags.SETTINGS_BUTTON),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = stringResource(Res.string.assistant_settings_description),
+                        )
+                    }
+                },
+            )
         },
         bottomBar = {
             QuestionBar(
@@ -186,6 +224,101 @@ internal fun AssistantScreen(
 
     if (state.showsSharePrompt) {
         SharePrompt(onAnswer = { onIntent(AssistantIntent.ShareChatAnswered(it)) })
+    }
+
+    if (state.modelPicker.isOpen) {
+        ModelDialog(picker = state.modelPicker, onIntent = onIntent)
+    }
+}
+
+/** The settings dialog: pick the chat model for the next questions. Cancel or a tap outside changes nothing. */
+@Composable
+private fun ModelDialog(picker: ModelPickerState, onIntent: (AssistantIntent) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onIntent(AssistantIntent.DismissDialog) },
+        title = { Text(stringResource(Res.string.assistant_model_dialog_title)) },
+        text = {
+            when {
+                picker.isLoading -> Column(modifier = Modifier.testTag(AssistantTags.MODEL_LOADING)) {
+                    Text(
+                        text = stringResource(Res.string.assistant_model_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                picker.hasError -> Column {
+                    Text(
+                        text = stringResource(Res.string.assistant_model_load_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag(AssistantTags.MODEL_ERROR),
+                    )
+                    TextButton(
+                        onClick = { onIntent(AssistantIntent.RetryModels) },
+                        modifier = Modifier.testTag(AssistantTags.MODEL_RETRY),
+                    ) {
+                        Text(stringResource(Res.string.assistant_model_retry))
+                    }
+                }
+                else -> ModelDropdown(picker = picker, onIntent = onIntent)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onIntent(AssistantIntent.ConfirmModel) },
+                enabled = picker.isConfirmEnabled,
+                modifier = Modifier.testTag(AssistantTags.MODEL_CONFIRM),
+            ) {
+                Text(stringResource(Res.string.assistant_model_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { onIntent(AssistantIntent.DismissDialog) },
+                modifier = Modifier.testTag(AssistantTags.MODEL_CANCEL),
+            ) {
+                Text(stringResource(Res.string.assistant_model_cancel))
+            }
+        },
+        modifier = Modifier.testTag(AssistantTags.MODEL_DIALOG),
+    )
+}
+
+/** The models by label, showing the one picked; the model in use is named small under it. */
+@OptIn(ExperimentalMaterial3Api::class) // ExposedDropdownMenuBox
+@Composable
+private fun ModelDropdown(picker: ModelPickerState, onIntent: (AssistantIntent) -> Unit) {
+    ExposedDropdownMenuBox(
+        expanded = picker.isMenuExpanded,
+        onExpandedChange = { onIntent(AssistantIntent.ModelMenuExpandedChanged(it)) },
+    ) {
+        OutlinedTextField(
+            value = picker.pendingLabel,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(stringResource(Res.string.assistant_model_field_label)) },
+            supportingText = picker.selectedLabel?.let { label ->
+                { Text(stringResource(Res.string.assistant_model_current, label)) }
+            },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = picker.isMenuExpanded) },
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth()
+                .testTag(AssistantTags.MODEL_FIELD),
+        )
+        ExposedDropdownMenu(
+            expanded = picker.isMenuExpanded,
+            onDismissRequest = { onIntent(AssistantIntent.ModelMenuExpandedChanged(false)) },
+        ) {
+            picker.options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = { onIntent(AssistantIntent.ModelSelected(option.id)) },
+                    modifier = Modifier.testTag(AssistantTags.MODEL_OPTION),
+                )
+            }
+        }
     }
 }
 

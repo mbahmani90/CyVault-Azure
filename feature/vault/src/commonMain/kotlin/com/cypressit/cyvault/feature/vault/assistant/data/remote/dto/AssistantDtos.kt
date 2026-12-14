@@ -1,8 +1,11 @@
 package com.cypressit.cyvault.feature.vault.assistant.data.remote.dto
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+@OptIn(ExperimentalSerializationApi::class) // EncodeDefault
 @Serializable
 data class AssistantRequestDto(
     /** 1–1000 characters. */
@@ -11,6 +14,26 @@ data class AssistantRequestDto(
     @SerialName("history") val history: List<AssistantTurnDto> = emptyList(),
     /** A GUID picked once per question; the API answers a repeat within 10 minutes with 409. */
     @SerialName("requestId") val requestId: String? = null,
+    /**
+     * A model id from the models call; the API uses its default when it's missing. Never sent as null, even
+     * by a client that encodes defaults.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("model")
+    val model: String? = null,
+)
+
+/** `GET /me/assistant/models`: the chat models the user may pick, and the one used when they pick none. */
+@Serializable
+data class AssistantModelsResponseDto(
+    @SerialName("default") val default: String,
+    @SerialName("models") val models: List<AssistantModelDto> = emptyList(),
+)
+
+@Serializable
+data class AssistantModelDto(
+    @SerialName("id") val id: String,
+    @SerialName("label") val label: String,
 )
 
 /** The body of an API error, e.g. `{ "error": "rate_limited", "message": "…" }`. */

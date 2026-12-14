@@ -14,4 +14,13 @@ object AssistantTags {
     const val SHARE_DIALOG = "assistant_share_dialog"
     const val SHARE_CONFIRM = "assistant_share_confirm"
     const val SHARE_DECLINE = "assistant_share_decline"
+    const val SETTINGS_BUTTON = "assistant_settings_button"
+    const val MODEL_DIALOG = "assistant_model_dialog"
+    const val MODEL_FIELD = "assistant_model_field"
+    const val MODEL_OPTION = "assistant_model_option"
+    const val MODEL_LOADING = "assistant_model_loading"
+    const val MODEL_ERROR = "assistant_model_error"
+    const val MODEL_RETRY = "assistant_model_retry"
+    const val MODEL_CONFIRM = "assistant_model_confirm"
+    const val MODEL_CANCEL = "assistant_model_cancel"
 }

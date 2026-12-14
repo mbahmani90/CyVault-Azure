@@ -17,4 +17,22 @@ sealed interface AssistantIntent {
 
     /** The answer to "Share this chat?"; dismissing the dialog is a no. */
     data class ShareChatAnswered(val share: Boolean) : AssistantIntent
+
+    /** The settings icon in the top bar: opens the model dialog, loading the models the first time. */
+    data object SettingsClicked : AssistantIntent
+
+    /** The model dropdown opened or closed. */
+    data class ModelMenuExpandedChanged(val expanded: Boolean) : AssistantIntent
+
+    /** A model picked in the dropdown; it's saved only on [ConfirmModel]. */
+    data class ModelSelected(val modelId: String) : AssistantIntent
+
+    /** The dialog's confirm button: the picked model applies from the next question on. */
+    data object ConfirmModel : AssistantIntent
+
+    /** The dialog's cancel button or a tap outside: nothing changes. */
+    data object DismissDialog : AssistantIntent
+
+    /** The dialog's retry after the models failed to load. */
+    data object RetryModels : AssistantIntent
 }

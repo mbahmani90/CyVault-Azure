@@ -5,16 +5,19 @@ import com.cypressit.cyvault.core.coroutines.runSuspendCatching
 import com.cypressit.cyvault.feature.vault.assistant.data.mapper.toTooManyRequestsException
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantErrorDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantFeedbackRequestDto
+import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantModelsResponseDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantResponseDto
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantDuplicateRequestException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantUnknownModelException
 import com.cypressit.cyvault.feature.vault.home.data.remote.CyVaultApiConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -40,6 +43,8 @@ class AssistantApiService(
 
     private val feedbackUrl = "${config.baseUrl}/me/assistant/feedback"
 
+    private val modelsUrl = "${config.baseUrl}/me/assistant/models"
+
     /** The assistant reads the user's balances, so it needs the balance scope. */
     private val balanceScope = "${config.appIdUri}/Balance.ReadWrite"
 
@@ -48,7 +53,7 @@ class AssistantApiService(
      * can't answer now (busy or not set up) and [AssistantTimeoutException] when it took too long.
      * A 429 throws [com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException]
      * or [com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBudgetExceededException],
-     * a 409 [AssistantDuplicateRequestException].
+     * a 409 [AssistantDuplicateRequestException], a 400 `unknown_model` [AssistantUnknownModelException].
      */
     suspend fun ask(request: AssistantRequestDto): AssistantResponseDto =
         client.post(assistantUrl) {
@@ -61,6 +66,13 @@ class AssistantApiService(
                 socketTimeoutMillis = REQUEST_TIMEOUT_MILLIS
             }
         }.requireSuccess().body()
+
+    /** The chat models the user may pick, and the API's default. */
+    suspend fun models(): AssistantModelsResponseDto {
+        val response = client.get(modelsUrl) { bearerAuth(authClient.accessToken(listOf(balanceScope))) }
+        if (!response.status.isSuccess()) throw Exception("Assistant models failed (${response.status.value})")
+        return response.body()
+    }
 
     /** Saves the user's like or dislike of an answer, and with a dislike maybe the shared chat. */
     suspend fun rate(request: AssistantFeedbackRequestDto) {
@@ -79,6 +91,9 @@ class AssistantApiService(
             throw errorBody().toTooManyRequestsException(headers[HttpHeaders.RetryAfter])
         }
         if (status == HttpStatusCode.Conflict) throw AssistantDuplicateRequestException()
+        if (status == HttpStatusCode.BadRequest && errorBody()?.error == ERROR_UNKNOWN_MODEL) {
+            throw AssistantUnknownModelException()
+        }
         if (!status.isSuccess()) throw Exception("Assistant request failed (${status.value})")
         return this
     }
@@ -89,6 +104,8 @@ class AssistantApiService(
 
     private companion object {
         const val REQUEST_TIMEOUT_MILLIS = 120_000L
+
+        const val ERROR_UNKNOWN_MODEL = "unknown_model"
 
         val errorJson = Json { ignoreUnknownKeys = true }
     }
