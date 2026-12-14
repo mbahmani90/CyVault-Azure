@@ -28,8 +28,10 @@ public sealed record EvalResult(
 }
 
 /// <summary>
-/// Runs one case: seeds the fakes, asks the real assistant, runs the exact checks and appends the
-/// result to evals/out/{set}.results.jsonl. Steps 1 to 4 of docs/azure/ai-assistant-eval-runner.svg.
+/// Runs one case: seeds the fakes, asks the real assistant (the team lead and its sub-agents, see
+/// <see cref="EvalGraph"/>), runs the exact checks on the accounts agent's balance tool calls and the
+/// answer, and appends the result to evals/out/{set}.results.jsonl. Steps 1 to 4 of
+/// docs/azure/ai-assistant-eval-runner.svg.
 /// </summary>
 public static class EvalRun
 {
@@ -41,18 +43,18 @@ public static class EvalRun
         var models = EvalModels.Current ?? throw new InvalidOperationException("No eval model is configured.");
         var evalCase = set.Cases[caseId];
 
-        // 1. Seed: the case file's balances, found by meaning with the real embedding model.
+        // 1. Seed: the case file's balances, found by meaning with the real embedding model, behind
+        // the whole assistant: the team lead and both sub-agents (no stock data here).
         var embeddings = new TextEmbeddings(models.Embeddings, NullLogger<TextEmbeddings>.Instance);
-        var tools = new RecordingToolRunner(new AssistantTools(
-            new InMemorySemanticSearch(set.Balances, embeddings),
-            new InMemoryBalanceRepository(set.Balances)));
-        // The prompt the app would use for this model, unless EVAL_PROMPT_VERSION names one; an
-        // unknown name throws here and fails the case.
-        var chat = new AssistantChat(
-            new Dictionary<string, OpenAI.Chat.ChatClient> { [models.ChatModel] = models.Chat },
-            tools, new FixedClock(set.Today), NullLogger<AssistantChat>.Instance, models.PromptVersion);
+        // An unknown EVAL_PROMPT_VERSION throws here and fails the case.
+        var graph = EvalGraph.Build(
+            models.Chat, models.ChatModel, models.PromptVersion, new FixedClock(set.Today),
+            new InMemorySemanticSearch(set.Balances, embeddings), new InMemoryBalanceRepository(set.Balances),
+            new InMemoryStockStore([], []));
+        var chat = graph.Lead;
+        var tools = graph.BalanceTools;
 
-        // 2. Ask, as the case file's user.
+        // 2. Ask, as the case file's user, through the lead.
         var watch = Stopwatch.StartNew();
         string answer = "";
         string? error = null;
@@ -96,7 +98,7 @@ public static class EvalRun
         return result;
     }
 
-    private static void Append(string set, EvalResult result)
+    internal static void Append(string set, EvalResult result)
     {
         var folder = Path.Combine(EvalSet.EvalsFolder(), "out");
         var path = Path.Combine(folder, $"{set}.results.jsonl");
@@ -110,7 +112,7 @@ public static class EvalRun
         }
     }
 
-    private static JsonElement ParseOrText(string text)
+    internal static JsonElement ParseOrText(string text)
     {
         try
         {

@@ -213,6 +213,14 @@ To watch it as charts, open **Azure portal > Monitor > Workbooks > CyVault assis
 `infra/workbooks/assistant.workbook.json`: answers, tokens and cost per day, cost per answer and per
 user, model calls per answer, response time (p50/p95) and requests by result (200, 502, 503, 504).
 
+## Stock data
+
+A nightly timer Function (`StockScoring`, 22:30 UTC) fetches S&P 500 data from Finnhub's free tier,
+labels new headlines with the assistant's small model, scores each stock and saves the day's rows to
+the `stockdaily` and `stocknews` tables. It does nothing until the `finnhub-api-key` secret is set in
+the environment's Key Vault. What runs, the tables, the score formula and the one-time setup:
+[stock-data.md](../docs/azure/stock-data.md). The scores rank by criteria; they are not investment advice.
+
 ## Push notifications
 
 When a transfer completes, the Function sends a push to each phone of the receiver that saved its

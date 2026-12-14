@@ -8,6 +8,7 @@ using Azure.Search.Documents;
 using Azure.Search.Documents.Indexes;
 using Azure.Storage.Blobs;
 using CyVault.Api.Assistant;
+using CyVault.Api.Assistant.Agents;
 using CyVault.Api.Balance.Data;
 using CyVault.Api.Balance.Domain;
 using CyVault.Api.Balance.Domain.UseCases;
@@ -18,6 +19,9 @@ using CyVault.Api.Crypto;
 using CyVault.Api.Device;
 using CyVault.Api.Push;
 using CyVault.Api.Session;
+using CyVault.Api.Stock.Data;
+using CyVault.Api.Stock.Domain;
+using CyVault.Api.Stock.Domain.UseCases;
 using CyVault.Api.Transfer;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Azure.Functions.Worker.Builder;
@@ -66,15 +70,34 @@ builder.Services.AddSingleton(sp => new AssistantTools(
 // The chat models the user may pick, and one client each (same Foundry resource or OpenAI key).
 var chatModels = AssistantModels.From(builder.Configuration.GetSection("Assistant"));
 builder.Services.AddSingleton(chatModels);
+IReadOnlyDictionary<string, OpenAI.Chat.ChatClient> chatClients = models is null
+    ? new Dictionary<string, OpenAI.Chat.ChatClient>()
+    : chatModels.All.ToDictionary(model => model.Id, model => models.GetChatClient(model.Deployment), StringComparer.OrdinalIgnoreCase);
+// The accounts sub-agent: the balance tools for the signed-in user only, its own prompt, on
+// AccountsAgent:Model (else the assistant's default).
+builder.Services.AddSingleton(sp =>
+{
+    var accountsModel = AccountsAgent.ResolveModel(chatModels, builder.Configuration["AccountsAgent:Model"]);
+    return new AccountsAgent(
+        accountsModel is null ? null : chatClients.GetValueOrDefault(accountsModel.Id),
+        accountsModel?.Id ?? "",
+        sp.GetRequiredService<AssistantTools>(),
+        sp.GetRequiredService<TimeProvider>(),
+        sp.GetRequiredService<ILogger<AccountsAgent>>());
+});
+// The assistant is the team lead: it runs on the model the user picks and routes to the sub-agents,
+// each on its own model. Diagram: docs/azure/assistant-multi-agent.svg.
 builder.Services.AddSingleton(sp => new AssistantChat(
-    models is null
-        ? new Dictionary<string, OpenAI.Chat.ChatClient>()
-        : chatModels.All.ToDictionary(model => model.Id, model => models.GetChatClient(model.Deployment)),
-    sp.GetRequiredService<AssistantTools>(),
+    chatClients,
+    [sp.GetRequiredService<AccountsAgent>(), sp.GetRequiredService<StockAgent>()],
     TimeProvider.System,
     sp.GetRequiredService<ILogger<AssistantChat>>()));
 builder.Services.AddSingleton(_ => CreateAssistantUsageTable(builder.Configuration.GetSection("AssistantUsageStorage")));
 builder.Services.AddSingleton<AssistantUsageLog>();
+// Per-user question limits and the daily token budget for POST /me/assistant, in the assistantlimits table.
+builder.Services.AddSingleton(_ => CreateAssistantLimitsTable(builder.Configuration.GetSection("AssistantLimitsStorage")));
+builder.Services.AddSingleton(AssistantLimitOptions.From(builder.Configuration.GetSection("Assistant:Limits")));
+builder.Services.AddSingleton<AssistantLimits>();
 builder.Services.AddSingleton(_ => CreateAssistantFeedbackTable(builder.Configuration.GetSection("AssistantFeedbackStorage")));
 builder.Services.AddSingleton(_ => CreateAssistantFeedbackContainer(builder.Configuration.GetSection("AssistantFeedbackStorage")));
 builder.Services.AddSingleton(sp => new AssistantFeedbackStore(
@@ -106,6 +129,42 @@ builder.Services.AddSingleton<IPhoneLinks, TablePhoneLinks>();
 builder.Services.AddSingleton<ListCards>();
 builder.Services.AddSingleton<SaveCard>();
 builder.Services.AddSingleton<DeleteCard>();
+// Nightly stock scoring, layer by layer as for balances: Finnhub data (throttled under its free
+// tier's 60 calls a minute), headlines labelled by the assistant's default small model (or
+// Stock:LabelModel), scores saved to the stockdaily and stocknews tables.
+var finnhubOptions = FinnhubOptions.From(builder.Configuration.GetSection("Stock"));
+builder.Services.AddSingleton(finnhubOptions);
+builder.Services.AddSingleton(sp => new FinnhubThrottle(finnhubOptions.CallsPerMinute, sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddHttpClient<FinnhubClient>(http =>
+{
+    http.BaseAddress = finnhubOptions.BaseUrl;
+    http.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddTransient<IStockDataSource>(sp => sp.GetRequiredService<FinnhubClient>());
+builder.Services.AddSingleton(_ => CreateStockTables(builder.Configuration.GetSection("StockStorage")));
+builder.Services.AddSingleton<IStockStore, TableStockStore>();
+builder.Services.AddSingleton<INewsLabeller>(sp =>
+{
+    var labelModel = chatModels.Find(builder.Configuration["Stock:LabelModel"]);
+    return new ChatNewsLabeller(
+        models is null || labelModel is null ? null : models.GetChatClient(labelModel.Deployment),
+        labelModel?.Id ?? "",
+        sp.GetRequiredService<ILogger<ChatNewsLabeller>>());
+});
+builder.Services.AddTransient<RunStockScoring>();
+// The stock sub-agent: its own prompt and tools over the stock tables, on StockAgent:Model (else the
+// assistant's default), with that model's client from the list above. The team lead calls it.
+builder.Services.AddSingleton(sp => new StockAgentTools(sp.GetRequiredService<IStockStore>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton(sp =>
+{
+    var stockModel = StockAgent.ResolveModel(chatModels, builder.Configuration["StockAgent:Model"]);
+    return new StockAgent(
+        stockModel is null ? null : chatClients.GetValueOrDefault(stockModel.Id),
+        stockModel?.Id ?? "",
+        sp.GetRequiredService<StockAgentTools>(),
+        sp.GetRequiredService<TimeProvider>(),
+        sp.GetRequiredService<ILogger<StockAgent>>());
+});
 builder.Services.AddSingleton(_ => CreateTransferTable(builder.Configuration.GetSection("TransferStorage")));
 builder.Services.AddSingleton(_ => CreateDeviceTable(builder.Configuration.GetSection("DeviceStorage")));
 builder.Services.AddSingleton(_ => CreateChallengeTable(builder.Configuration.GetSection("ChallengeStorage")));
@@ -254,6 +313,31 @@ static CardTables CreateCardTables(IConfigurationSection config)
         new TableClient(serviceUri, phonesTableName, credential));
 }
 
+static StockTables CreateStockTables(IConfigurationSection config)
+{
+    var dailyTableName = config["DailyTableName"] ?? "stockdaily";
+    var newsTableName = config["NewsTableName"] ?? "stocknews";
+
+    // Local development against Azurite. In Azure the Managed Identity is used, and Bicep
+    // creates the tables.
+    var connectionString = config["ConnectionString"];
+    if (!string.IsNullOrEmpty(connectionString))
+    {
+        var daily = new TableClient(connectionString, dailyTableName);
+        var news = new TableClient(connectionString, newsTableName);
+        daily.CreateIfNotExists();
+        news.CreateIfNotExists();
+        return new StockTables(daily, news);
+    }
+
+    var serviceUri = new Uri(config["TableServiceUri"]
+        ?? throw new InvalidOperationException("Set StockStorage:TableServiceUri or StockStorage:ConnectionString."));
+    var credential = new DefaultAzureCredential();
+    return new StockTables(
+        new TableClient(serviceUri, dailyTableName, credential),
+        new TableClient(serviceUri, newsTableName, credential));
+}
+
 static TransferTable CreateTransferTable(IConfigurationSection config)
 {
     var tableName = config["TableName"] ?? "transfers";
@@ -347,6 +431,25 @@ static AssistantUsageTable CreateAssistantUsageTable(IConfigurationSection confi
     var serviceUri = config["TableServiceUri"]
         ?? throw new InvalidOperationException("Set AssistantUsageStorage:TableServiceUri or AssistantUsageStorage:ConnectionString.");
     return new AssistantUsageTable(new TableClient(new Uri(serviceUri), tableName, new DefaultAzureCredential()));
+}
+
+static AssistantLimitsTable CreateAssistantLimitsTable(IConfigurationSection config)
+{
+    var tableName = config["TableName"] ?? "assistantlimits";
+
+    // Local development against Azurite. In Azure the Managed Identity is used, and Bicep
+    // creates the table.
+    var connectionString = config["ConnectionString"];
+    if (!string.IsNullOrEmpty(connectionString))
+    {
+        var local = new TableClient(connectionString, tableName);
+        local.CreateIfNotExists();
+        return new AssistantLimitsTable(local);
+    }
+
+    var serviceUri = config["TableServiceUri"]
+        ?? throw new InvalidOperationException("Set AssistantLimitsStorage:TableServiceUri or AssistantLimitsStorage:ConnectionString.");
+    return new AssistantLimitsTable(new TableClient(new Uri(serviceUri), tableName, new DefaultAzureCredential()));
 }
 
 static AssistantFeedbackTable CreateAssistantFeedbackTable(IConfigurationSection config)

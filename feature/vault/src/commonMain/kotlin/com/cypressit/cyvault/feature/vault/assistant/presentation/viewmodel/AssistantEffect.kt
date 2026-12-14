@@ -8,4 +8,17 @@ sealed interface AssistantEffect {
     data object RateFailed : AssistantEffect
 }
 
-enum class AssistantError { Busy, TimedOut, Failed }
+enum class AssistantError {
+    Busy,
+    TimedOut,
+    Failed,
+
+    /** Too many questions in a short time: try again in a minute. */
+    RateLimited,
+
+    /** Today's number of questions is used up: try again tomorrow. */
+    DailyQuestionLimit,
+
+    /** Today's assistant budget is used up: it resets at midnight UTC. */
+    BudgetExceeded,
+}

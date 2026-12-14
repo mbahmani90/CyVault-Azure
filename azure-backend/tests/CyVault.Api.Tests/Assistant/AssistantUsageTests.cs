@@ -1,5 +1,6 @@
 using Azure.Data.Tables;
 using CyVault.Api.Assistant;
+using CyVault.Api.Assistant.Agents;
 using CyVault.Api.Tests.Fakes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -79,7 +80,7 @@ public sealed class AssistantUsageTests
         // one to AssistantPrompts.All and put its name and fingerprint here.
         var expected = new Dictionary<string, string>
         {
-            ["v4"] = "34b5a811c40a1dc99c84ba8fe63cd8d4838216631f6cd0f59e48633592cefe18",
+            ["lead-v1"] = "64056b4e16e9a7c50e6fa97f0de351b497dab7bf44d0b0835cd6ec766e00a011",
         };
 
         Assert.Equal(
@@ -100,7 +101,7 @@ public sealed class AssistantUsageTests
     {
         Assert.Equal(AssistantPrompts.Default, AssistantPrompts.Resolve("gpt-5.4-mini").Version);
         Assert.Equal(AssistantPrompts.Default, AssistantPrompts.Resolve(null, "  ").Version);
-        Assert.Equal("v4", AssistantPrompts.Resolve("any-model", "v4").Version);
+        Assert.Equal("lead-v1", AssistantPrompts.Resolve("any-model", "lead-v1").Version);
     }
 
     [Fact]
@@ -108,13 +109,13 @@ public sealed class AssistantUsageTests
     {
         var error = Assert.Throws<ArgumentException>(() => AssistantPrompts.Resolve("gpt-5.4-mini", "v999"));
         Assert.Contains("v999", error.Message);
-        Assert.Contains("v4", error.Message);
+        Assert.Contains("lead-v1", error.Message);
     }
 
     [Fact]
     public void The_chat_resolves_the_prompt_for_each_model_it_is_asked_with()
     {
-        var chat = new AssistantChat(new Dictionary<string, ChatClient>(), new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance);
+        var chat = new AssistantChat(new Dictionary<string, ChatClient>(), SubAgents(), TimeProvider.System, NullLogger<AssistantChat>.Instance);
 
         Assert.Same(AssistantPrompts.All[AssistantPrompts.Default], chat.PromptFor("gpt-5.4-mini"));
         Assert.All(new[] { "gpt-5.4", "o3", "gpt-4o-mini" },
@@ -124,12 +125,12 @@ public sealed class AssistantUsageTests
     [Fact]
     public void A_forced_version_wins_for_every_model_and_an_unknown_one_fails_at_start_up()
     {
-        var chat = new AssistantChat(new Dictionary<string, ChatClient>(), new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance, "v4");
+        var chat = new AssistantChat(new Dictionary<string, ChatClient>(), SubAgents(), TimeProvider.System, NullLogger<AssistantChat>.Instance, "lead-v1");
 
-        Assert.Equal("v4", chat.PromptFor("gpt-5.4").Version);
-        Assert.Equal("v4", chat.PromptFor("o3").Version);
+        Assert.Equal("lead-v1", chat.PromptFor("gpt-5.4").Version);
+        Assert.Equal("lead-v1", chat.PromptFor("o3").Version);
         Assert.Throws<ArgumentException>(() =>
-            new AssistantChat(new Dictionary<string, ChatClient>(), new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance, "v999"));
+            new AssistantChat(new Dictionary<string, ChatClient>(), SubAgents(), TimeProvider.System, NullLogger<AssistantChat>.Instance, "v999"));
     }
 
     [Fact]
@@ -139,7 +140,7 @@ public sealed class AssistantUsageTests
         var large = new FakeChatClient("From 5.4.");
         var chat = new AssistantChat(
             new Dictionary<string, ChatClient> { ["gpt-5.4-mini"] = mini, ["gpt-5.4"] = large },
-            new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance);
+            SubAgents(), TimeProvider.System, NullLogger<AssistantChat>.Instance);
 
         var reply = await chat.AskAsync("gpt-5.4", "user-1", "How much on fruit?", [], CancellationToken.None);
 
@@ -158,11 +159,7 @@ public sealed class AssistantUsageTests
             chat.AskAsync("gpt-4o", "user-1", "Hi", [], CancellationToken.None));
     }
 
-    private sealed class NoTools : IAssistantToolRunner
-    {
-        public Task<string> RunAsync(string oid, OpenAI.Chat.ChatToolCall call, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
+    private static ISubAgent[] SubAgents() => [FakeSubAgent.Accounts(), FakeSubAgent.Stock()];
 }
 
 /// <summary>Runs against Azurite, like the other table tests.</summary>

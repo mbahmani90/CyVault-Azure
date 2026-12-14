@@ -74,9 +74,12 @@ import com.cypressit.cyvault.testtags.AssistantTags
 import cyvault.vault.generated.resources.Res
 import cyvault.vault.generated.resources.assistant_answer_usage
 import cyvault.vault.generated.resources.assistant_dislike_description
+import cyvault.vault.generated.resources.assistant_error_budget_exceeded
 import cyvault.vault.generated.resources.assistant_error_busy
+import cyvault.vault.generated.resources.assistant_error_daily_question_limit
 import cyvault.vault.generated.resources.assistant_error_failed
 import cyvault.vault.generated.resources.assistant_error_rate_failed
+import cyvault.vault.generated.resources.assistant_error_rate_limited
 import cyvault.vault.generated.resources.assistant_error_timed_out
 import cyvault.vault.generated.resources.assistant_intro_message
 import cyvault.vault.generated.resources.assistant_intro_title
@@ -121,6 +124,9 @@ internal fun AssistantRoute(
                             AssistantError.Busy -> Res.string.assistant_error_busy
                             AssistantError.TimedOut -> Res.string.assistant_error_timed_out
                             AssistantError.Failed -> Res.string.assistant_error_failed
+                            AssistantError.RateLimited -> Res.string.assistant_error_rate_limited
+                            AssistantError.DailyQuestionLimit -> Res.string.assistant_error_daily_question_limit
+                            AssistantError.BudgetExceeded -> Res.string.assistant_error_budget_exceeded
                         },
                     ),
                 )

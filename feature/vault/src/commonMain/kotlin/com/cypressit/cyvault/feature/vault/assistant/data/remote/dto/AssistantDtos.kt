@@ -9,6 +9,15 @@ data class AssistantRequestDto(
     @SerialName("question") val question: String,
     /** Earlier turns of the conversation, oldest first. */
     @SerialName("history") val history: List<AssistantTurnDto> = emptyList(),
+    /** A GUID picked once per question; the API answers a repeat within 10 minutes with 409. */
+    @SerialName("requestId") val requestId: String? = null,
+)
+
+/** The body of an API error, e.g. `{ "error": "rate_limited", "message": "…" }`. */
+@Serializable
+data class AssistantErrorDto(
+    @SerialName("error") val error: String? = null,
+    @SerialName("message") val message: String? = null,
 )
 
 @Serializable

@@ -8,7 +8,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBudgetExceededException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
@@ -19,6 +21,8 @@ import com.cypressit.cyvault.testtags.AssistantTags
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 
 /** The route with a real ViewModel: taps go through onIntent, and failures show as a snackbar. */
 @OptIn(ExperimentalTestApi::class) // runComposeUiTest
@@ -77,6 +81,33 @@ class AssistantRouteTest {
         askFruit()
 
         awaitText("Couldn't get an answer. Try again.")
+    }
+
+    @Test
+    fun rateLimited_showsItsSnackbar() = runComposeUiTest {
+        showRoute(FakeAssistantRepository(error = AssistantRateLimitedException(30.seconds)))
+
+        askFruit()
+
+        awaitText("You're asking a bit fast. Try again in a minute.")
+    }
+
+    @Test
+    fun dailyQuestionLimit_showsItsSnackbar() = runComposeUiTest {
+        showRoute(FakeAssistantRepository(error = AssistantRateLimitedException(5.hours)))
+
+        askFruit()
+
+        awaitText("You've reached today's question limit. Try again tomorrow.")
+    }
+
+    @Test
+    fun budgetExceeded_showsItsSnackbar() = runComposeUiTest {
+        showRoute(FakeAssistantRepository(error = AssistantBudgetExceededException(5.hours)))
+
+        askFruit()
+
+        awaitText("You've reached today's assistant limit. It resets at midnight UTC.")
     }
 
     @Test

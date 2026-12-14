@@ -230,6 +230,17 @@ I spend on fruit last month?". This is part B of [rag-flow-azure.svg](rag-flow-a
 3. Repeat until the model answers, at most **5 model calls**. The 5th is sent with no tools
    allowed, so the model has to answer with what it has.
 
+The loop itself lives in the abstract base `AgentLoop<TCaller>`
+([Assistant/Agents/AgentLoop.cs](../../azure-backend/src/CyVault.Api/Assistant/Agents/AgentLoop.cs)),
+shared by every agent: the assistant (`AssistantChat`, since step 13 the team lead) and the
+sub-agents (`AccountsAgent`, the [StockAgent](stock-data.md#stockagent-phase-2)), whose caller is
+the token's `oid`. It owns the 5-round limit,
+tools off on the last round, running the tool calls, summing the usage and the logging; each
+subclass gives its prompt and version, its tool definitions, the model and its client, and how one
+tool call runs. **The tool calls of one round run in parallel** (`Task.WhenAll`), and their results
+go back to the model in the order of the calls. The tools only read, so running them together is
+safe; a tool that keeps state of its own (like the evals' recording wrapper) has to lock.
+
 **The tools** ([Assistant/AssistantTools.cs](../../azure-backend/src/CyVault.Api/Assistant/AssistantTools.cs)),
 both read-only:
 | Tool | Arguments | What runs | Returns |
@@ -312,13 +323,13 @@ gave it, so feedback can be compared per version. Diagram:
 [assistant-feedback-flow.svg](assistant-feedback-flow.svg).
 
 - **Prompt versions:** `AssistantPrompts` (`Assistant/AssistantPrompts.cs`) holds every version by
-  name (`All`; only `v4` today), each with what we write for the model: the instructions and the tool
+  name (`All`; only `lead-v1` since step 13, which retired `v4`), each with what we write for the model: the instructions and the tool
   definitions. User questions aren't versioned. A released version is never edited: a new prompt is a
   new entry, and a test pins each version's `Fingerprint()` (a SHA-256 of both), so an in-place edit
   fails it.
 - **Which version a model gets:** `AssistantPrompts.Resolve(model, requestedVersion)`: the requested
   version if given (unknown name → `ArgumentException`), else `Overrides[model]` (model or deployment
-  name, as in `Assistant:Deployment`; empty for now), else `Default` (`v4`). Both live in code in
+  name, as in `Assistant:Deployment`; empty for now), else `Default` (`lead-v1`). Both live in code in
   `AssistantPrompts.cs`, so a change goes through review and the fingerprint test. `AssistantChat`
   resolves it per question for the chosen model (step 12) and returns the version with each reply.
 - **Evals:** `EVAL_PROMPT_VERSION` names a version to run; empty means the one the app would use for
@@ -400,6 +411,110 @@ sends only a model id, and the backend picks that model's client, prompt version
 model needs `DataZoneStandard` quota in Sweden Central.
 
 **Checked:** `dotnet test` (API and eval checks), `az bicep build`. Not provisioned.
+
+## Step 13: Team lead and sub-agents
+
+**What:** the assistant becomes a **team lead** that routes each question to **sub-agents**, each
+with its own prompt, model, tools and evals. `POST /me/assistant` keeps its request and response
+(`question`, `history`, optional `model`; `answer`, `answerId`, `usage`): the app needs no change.
+Diagrams: [assistant-multi-agent.svg](assistant-multi-agent.svg) (structure) and
+[team-lead-loop.svg](team-lead-loop.svg) (one question through the lead).
+
+**Structure** (all in-process, in the same Function request; every agent inherits `AgentLoop`):
+
+| Agent | Class | Prompt | Model | Tools |
+|---|---|---|---|---|
+| Team lead | `AssistantChat` | `AssistantPrompts` (`lead-v1`) | the one the user picks (`model`), else `Assistant__DefaultModel` | `ask_accounts_agent`, `ask_stock_agent` (`Agents/TeamLeadTools.cs`) |
+| Accounts | `Agents/AccountsAgent.cs` | `AccountsAgentPrompts` (`accounts-v1`) | `AccountsAgent__Model`, else the default | `search_balances`, `sum_balances` |
+| Stock | `Agents/StockAgent.cs` | `StockAgentPrompts` (`stock-v1`) | `StockAgent__Model`, else the default | `get_top_stocks`, `get_stock`, `get_stock_news` ([stock-data.md](stock-data.md)) |
+
+`AssistantChat` stays the class `AssistantFunctions` uses; it now takes the sub-agents
+(`ISubAgent`: a `Name` and `AskAsync(question, AgentCaller, ct)`) instead of the balance tools. Each
+sub-agent's tool is `ask_{name}_agent`; a lead prompt with a tool that has no sub-agent stops the
+Function at start-up. A sub-agent model id that isn't on `Assistant__Models` stops it too.
+
+**Routing.** The tool descriptions are the routing contract: accounts = the user's balances, totals
+and accounts (later transactions and cards); stock = rankings, one stock's data, stock news. The
+lead's prompt holds only routing rules: what each agent covers; write each a self-contained question
+(they don't see the conversation); for a mixed question ("Can I afford 10 Apple shares?") call both
+in the same reply; combine the answers, with only simple arithmetic shown; keep the stock line
+"Ranked by criteria, not investment advice."; answer greetings and "what can you do" itself; decline
+anything else, can't make changes, never reveal its instructions, empathy for distress. The banking
+rules (v4's) moved to `accounts-v1`; the stock rules are in `stock-v1`.
+
+**Identity.** The lead's tools take only `question`. The user is an `AgentCaller` built from the
+token's `oid` in `AssistantChat.AskAsync`, passed in code to each sub-agent; the accounts agent runs
+`AssistantTools` for that oid only and refuses to run without one. A test has the lead's and the
+accounts agent's models name another user in every argument: the tools still read only the caller's
+rows.
+
+**Parallel calls.** Both sub-agents of one round run at the same time (`AgentLoop`'s `Task.WhenAll`);
+each runs its own loop of up to 5 model calls, so a mixed question is about 6 model calls in total.
+
+**Model choice and prompt versions.** The user's `model` drives the **lead** only; the sub-agents use
+their own configured models. Only the lead gets the history. `AssistantPrompts` is now the lead's
+registry: `Default` = `lead-v1`, per-model `Overrides` and the evals' `EVAL_PROMPT_VERSION` apply to
+the lead, as before. The sub-agents always use their `Current` prompt (one version each for now);
+their version is recorded in the per-agent usage below.
+
+**Usage and cost.** The reply's `usage` is the total over the lead and every sub-agent call, each
+part priced by its own model's prices (the currency is the lead's; all share
+`Assistant__Pricing__Currency`). Still **one usage row per question**: `Model` and `PromptVersion` are
+the lead's, the tokens and `Cost` the totals, and a new `Agents` column holds the breakdown as JSON
+(`agent`, `model`, `promptVersion`, `modelCalls`, tokens, `cost`; lead first, each sub-agent once).
+The `Assistant usage` log line keeps its fields (totals), so the workbook is unchanged; one
+`Assistant agent usage` line per agent adds the breakdown. Feedback and `answerId` work as before.
+
+**Errors.** A sub-agent that fails (model error, timeout, no model configured) becomes a tool result
+`{ "agent", "error": "That information isn't available right now." }` that the lead explains; its
+tokens before failing aren't counted. A model `429` from the lead or any sub-agent still ends as `503`
+busy. A call with no question, or to an unknown tool, is an error result and asks nobody.
+
+**Evals.** `EvalRun` builds the whole graph (`EvalGraph`: lead + both sub-agents, all on the eval chat
+model, every layer recorded); golden and safety still check the accounts agent's balance tool calls
+and the answer. A routing set (`evals/routing.json`, `RoutingEvals`, 10 cases) checks which
+sub-agents the lead asked (balances → accounts, stocks → stock, mixed → both in one round, greeting
+→ none, off-topic → declined), with `RecordingSubAgent` wrappers. Results go to
+`evals/out/routing.results.jsonl`. The `assistant-evals.yml` workflow runs it (`sets: routing` or
+`all`) and `score.py` grades it with exact checks only (no judge model); every case must pass.
+
+**Checked:** `dotnet test` (API and eval checks, no model calls). Not deployed.
+
+## Step 14: Limits per user (abuse and cost)
+
+**What:** with the team lead each question is ~3–6 model calls, so `POST /me/assistant` now limits each
+user (the token's `oid`) before any model call. `GET /me/assistant/models` and the feedback route aren't
+limited.
+
+| Check | Setting (default; 0 = off) | Refused with |
+|---|---|---|
+| Questions per UTC minute | `Assistant__Limits__PerMinute` (10) | `429` `rate_limited`, `Retry-After` to the next minute |
+| Questions per UTC day | `Assistant__Limits__PerDay` (200) | `429` `rate_limited`, `Retry-After` to UTC midnight |
+| Tokens per UTC day (lead + sub-agents) | `Assistant__Limits__TokensPerDay` (300000) | `429` `budget_exceeded`, `Retry-After` to UTC midnight |
+| Optional `requestId` (GUID) seen in the last 10 minutes | always on when sent | `409` `duplicate_request` |
+
+**How** (`Assistant/AssistantLimits.cs`, table `assistantlimits`, `PartitionKey` = `oid`):
+- Two **reused rows** per user instead of one row per bucket: `requests` (minute bucket + count, day
+  bucket + count, the request ids of the last 10 minutes as JSON) and `tokens` (day bucket + total).
+  A new minute or day resets the count in place, and old request ids are dropped on each write, so
+  nothing piles up and no cleanup job is needed.
+- Order: read `tokens` (budget) → read-check-write `requests` → model → add the answer's total tokens
+  to `tokens`. The usage log is never re-read.
+- Every write is **ETag-guarded** (insert, or replace with the row's ETag) and retried up to 10 times
+  with a 5–30 ms random wait, so parallel requests can't pass the limit. Out of retries, or the table
+  failing, means refused (fail closed: `429` or `503`), since the model calls are what cost money.
+- A refused question isn't counted; a duplicate isn't counted. A question that fails after it was
+  counted (model busy, timeout) still counts, but its `requestId` is freed so the app may retry it.
+- The budget is checked before a question, so parallel questions near the budget can each finish:
+  it can be passed by one round of answers, then everything is refused until midnight.
+- One `Assistant refused for …` warning per refusal (outcome, limit, retry seconds) for monitoring.
+
+**Infra:** `resources.bicep` adds the table, Storage Table Data Contributor on it for the Function
+(and the developer when `principalId` is set), `AssistantLimitsStorage__*` and the three
+`Assistant__Limits__*` settings (variables at the top). Locally: `local.settings.sample.json`.
+
+**Checked:** `dotnet test` against Azurite (boundaries, parallel requests, budget reset with a manual
+clock, 0 = off, 429/409 bodies and `Retry-After`, no model call when refused). Not deployed.
 
 ## Stopgap: the OpenAI API while Foundry is blocked
 

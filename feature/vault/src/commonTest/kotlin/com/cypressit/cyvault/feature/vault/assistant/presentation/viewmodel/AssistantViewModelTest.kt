@@ -4,7 +4,10 @@ import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantQuestion
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBudgetExceededException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantDuplicateRequestException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
@@ -15,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -26,6 +30,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class) // setMain, resetMain, advanceUntilIdle
 class AssistantViewModelTest {
@@ -192,6 +198,57 @@ class AssistantViewModelTest {
         advanceUntilIdle()
 
         assertEquals(AssistantEffect.AskFailed(AssistantError.Failed), viewModel.effect.first())
+    }
+
+    /** Fails the question with [error] and returns the reported reason, after checking the question is back. */
+    private suspend fun TestScope.reasonFor(error: Throwable): AssistantError {
+        repository.error = error
+        val viewModel = viewModel()
+
+        viewModel.send("Fruit?")
+        advanceUntilIdle()
+
+        val state = viewModel.state.value
+        assertFalse(state.isAsking)
+        assertEquals("Fruit?", state.question)
+        assertTrue(state.messages.isEmpty())
+        assertEquals(1, repository.questions.size, "not retried")
+        return (viewModel.effect.first() as AssistantEffect.AskFailed).reason
+    }
+
+    @Test
+    fun rateLimited_shortWait_reportsRateLimited() = runTest(dispatcher) {
+        assertEquals(AssistantError.RateLimited, reasonFor(AssistantRateLimitedException(30.seconds)))
+    }
+
+    @Test
+    fun rateLimited_aMinute_isStillRateLimited() = runTest(dispatcher) {
+        assertEquals(AssistantError.RateLimited, reasonFor(AssistantRateLimitedException(60.seconds)))
+    }
+
+    @Test
+    fun rateLimited_unknownWait_reportsRateLimited() = runTest(dispatcher) {
+        assertEquals(AssistantError.RateLimited, reasonFor(AssistantRateLimitedException(retryAfter = null)))
+    }
+
+    @Test
+    fun rateLimited_overAMinute_reportsTheDailyQuestionLimit() = runTest(dispatcher) {
+        assertEquals(AssistantError.DailyQuestionLimit, reasonFor(AssistantRateLimitedException(5.hours)))
+    }
+
+    @Test
+    fun budgetExceeded_reportsBudgetExceeded() = runTest(dispatcher) {
+        assertEquals(AssistantError.BudgetExceeded, reasonFor(AssistantBudgetExceededException(3.hours)))
+    }
+
+    @Test
+    fun budgetExceeded_unknownWait_reportsBudgetExceeded() = runTest(dispatcher) {
+        assertEquals(AssistantError.BudgetExceeded, reasonFor(AssistantBudgetExceededException(retryAfter = null)))
+    }
+
+    @Test
+    fun duplicateRequest_reportsFailed() = runTest(dispatcher) {
+        assertEquals(AssistantError.Failed, reasonFor(AssistantDuplicateRequestException()))
     }
 
     @Test

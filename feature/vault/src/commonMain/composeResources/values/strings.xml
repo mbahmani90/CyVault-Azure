@@ -145,6 +145,9 @@
     <string name="assistant_error_busy">The assistant can't answer right now. Try again shortly.</string>
     <string name="assistant_error_timed_out">The assistant took too long. Try again.</string>
     <string name="assistant_error_failed">Couldn't get an answer. Try again.</string>
+    <string name="assistant_error_rate_limited">You're asking a bit fast. Try again in a minute.</string>
+    <string name="assistant_error_daily_question_limit">You've reached today's question limit. Try again tomorrow.</string>
+    <string name="assistant_error_budget_exceeded">You've reached today's assistant limit. It resets at midnight UTC.</string>
     <string name="assistant_answer_usage">%1$s tokens · %2$s</string>
     <string name="assistant_like_description">Good answer</string>
     <string name="assistant_dislike_description">Bad answer</string>

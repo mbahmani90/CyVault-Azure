@@ -114,17 +114,27 @@ public sealed class InMemorySemanticSearch(IReadOnlyList<BalanceRecord> balances
 /// <summary>One tool call the model made, with what the tool sent back.</summary>
 public sealed record ToolCallRecord(string Name, string Arguments, string Result);
 
-/// <summary>Runs the real tools and keeps every call, in order.</summary>
+/// <summary>
+/// Runs the real tools and keeps every call, in the order they finished. The calls of one round run
+/// at the same time (AgentLoop), so adding is locked; rounds still come one after the other.
+/// </summary>
 public sealed class RecordingToolRunner(IAssistantToolRunner inner) : IAssistantToolRunner
 {
     private readonly List<ToolCallRecord> calls = [];
+    private readonly Lock gate = new();
 
-    public IReadOnlyList<ToolCallRecord> Calls => calls;
+    public IReadOnlyList<ToolCallRecord> Calls
+    {
+        get
+        {
+            lock (gate) return calls.ToList();
+        }
+    }
 
     public async Task<string> RunAsync(string oid, ChatToolCall call, CancellationToken cancellationToken)
     {
         var result = await inner.RunAsync(oid, call, cancellationToken);
-        calls.Add(new ToolCallRecord(call.FunctionName, call.FunctionArguments.ToString(), result));
+        lock (gate) calls.Add(new ToolCallRecord(call.FunctionName, call.FunctionArguments.ToString(), result));
         return result;
     }
 }

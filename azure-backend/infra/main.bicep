@@ -69,4 +69,5 @@ output EMBEDDING_DEPLOYMENT string = resources.outputs.embeddingDeployment
 output SEARCH_ENDPOINT string = resources.outputs.searchEndpoint
 output KEY_VAULT_NAME string = resources.outputs.keyVaultName
 output OPENAI_KEY_SECRET_NAME string = resources.outputs.openAIKeySecretName
+output FINNHUB_KEY_SECRET_NAME string = resources.outputs.finnhubKeySecretName
 output AZURE_TENANT_ID string = tenant().tenantId
