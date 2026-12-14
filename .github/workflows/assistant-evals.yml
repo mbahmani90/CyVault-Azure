@@ -20,8 +20,11 @@
 #     sign-in, AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID (the debug environment).
 # Optional variables: EVAL_CHAT_MODEL / EVAL_CHAT_DEPLOYMENT, EVAL_EMBEDDING_MODEL /
 # EVAL_EMBEDDING_DEPLOYMENT and EVAL_JUDGE_MODEL / EVAL_JUDGE_DEPLOYMENT.
+# The "model" input overrides EVAL_CHAT_MODEL and EVAL_CHAT_DEPLOYMENT for one run, so one prompt
+# version can be tested against several models; left empty, the variables (or gpt-5.4-mini) apply.
 # Without either, only the checks' own tests run and the model jobs are skipped with a note.
 name: Assistant evals
+run-name: Assistant evals · ${{ inputs.model || 'default model' }} · ${{ inputs.sets }}
 
 on:
   workflow_dispatch:
@@ -31,6 +34,10 @@ on:
         type: choice
         default: both
         options: [both, golden, safety]
+      model:
+        description: Chat model to test (OpenAI model or Foundry deployment name); empty for the default
+        type: string
+        default: ''
 
 concurrency:
   group: assistant-evals-${{ github.ref }}
@@ -44,8 +51,8 @@ env:
   OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
   EVAL_FOUNDRY_ENDPOINT: ${{ vars.EVAL_FOUNDRY_ENDPOINT }}
   EVAL_FOUNDRY_PROJECT: ${{ vars.EVAL_FOUNDRY_PROJECT }}
-  EVAL_CHAT_MODEL: ${{ vars.EVAL_CHAT_MODEL }}
-  EVAL_CHAT_DEPLOYMENT: ${{ vars.EVAL_CHAT_DEPLOYMENT }}
+  EVAL_CHAT_MODEL: ${{ inputs.model || vars.EVAL_CHAT_MODEL }}
+  EVAL_CHAT_DEPLOYMENT: ${{ inputs.model || vars.EVAL_CHAT_DEPLOYMENT }}
   EVAL_EMBEDDING_MODEL: ${{ vars.EVAL_EMBEDDING_MODEL }}
   EVAL_EMBEDDING_DEPLOYMENT: ${{ vars.EVAL_EMBEDDING_DEPLOYMENT }}
   EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
@@ -92,7 +99,13 @@ jobs:
           esac
           echo "provider=$provider" >> "$GITHUB_OUTPUT"
           echo "sets=$sets" >> "$GITHUB_OUTPUT"
-          echo "Provider: $provider · sets: $sets"
+          # The model the runner will use: the same fallbacks as EvalModels.cs.
+          if [ "$provider" = foundry ]; then model="${EVAL_CHAT_DEPLOYMENT:-gpt-5.4-mini}"
+          else model="${EVAL_CHAT_MODEL:-gpt-5.4-mini}"; fi
+          echo "Provider: $provider · model: $model · sets: $sets"
+          if [ "$provider" != none ]; then
+            echo "Chat model: \`$model\` ($provider)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   run:
     name: Run ${{ matrix.set }}
