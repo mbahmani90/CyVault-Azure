@@ -167,4 +167,24 @@
     <string name="assistant_model_retry">Retry</string>
     <string name="assistant_model_confirm">Save</string>
     <string name="assistant_model_cancel">Cancel</string>
+    <string name="assistant_terms">Terms and risk notice</string>
+
+    <!-- Terms and risk notice. DRAFT: the wording must be reviewed by a lawyer before release. -->
+    <string name="terms_title">Terms and risk notice</string>
+    <string name="terms_intro">Please read these terms before you use CyVault. You need to accept them to continue.</string>
+    <string name="terms_section_about_title">About the service</string>
+    <string name="terms_section_about_body">CyVault helps you keep track of your cards and balances. Its assistant can answer questions about your own data and show illustrations, such as how an amount could be spread over a list of stocks.</string>
+    <string name="terms_section_not_advice_title">Not investment advice</string>
+    <string name="terms_section_not_advice_body">CyVault gives information and illustrations only. Nothing in the app, including the assistant's answers and any example allocation, is personal investment, financial, tax or legal advice, or a recommendation to buy or sell anything.</string>
+    <string name="terms_section_no_guarantee_title">No guarantee</string>
+    <string name="terms_section_no_guarantee_body">CyVault guarantees nothing about returns, performance or the accuracy and completeness of what it shows. Investments can lose value, and past results don't predict future ones.</string>
+    <string name="terms_section_responsibility_title">Your responsibility</string>
+    <string name="terms_section_responsibility_body">Any purchase or investment decision is yours alone, made at your own risk and under your own responsibility. Consider getting advice from a qualified professional before you invest.</string>
+    <string name="terms_section_data_accuracy_title">Data accuracy</string>
+    <string name="terms_section_data_accuracy_body">Market data and other information in the app can be delayed, incomplete or wrong. Check it with an official source before you rely on it.</string>
+    <string name="terms_section_changes_title">Changes to these terms</string>
+    <string name="terms_section_changes_body">We may update these terms. When we do, the app asks you to read and accept the new version before you continue. You can read the terms again at any time from the assistant's settings.</string>
+    <string name="terms_agree_checkbox">I have read and accept the terms and the risk notice</string>
+    <string name="terms_accept">Accept</string>
+    <string name="terms_save_failed">Couldn't save your acceptance. Try again.</string>
 </resources>

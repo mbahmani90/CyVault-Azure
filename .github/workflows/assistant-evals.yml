@@ -33,7 +33,7 @@
 # version can be tested against several models; on "default", the variables (or gpt-5.4-mini) apply.
 # The "prompt" input sets EVAL_PROMPT_VERSION, the team lead's prompt (golden, safety, routing); on
 # "auto" the model gets the prompt the app would give it (its override in AssistantPrompts.cs, else the
-# default). The sub-agents, and so the stock set, always use their current prompts (accounts-v1, stock-v1).
+# default). The sub-agents, and so the stock set, always use their current prompts (accounts-v1, stock-v2).
 # Without either, only the checks' own tests run and the model jobs are skipped with a note.
 name: Assistant evals
 run-name: >-
@@ -76,7 +76,7 @@ on:
         description: Team lead prompt version to test
         type: choice
         default: auto
-        options: [auto, lead-v1]
+        options: [auto, lead-v1, lead-v2]
 
 concurrency:
   group: assistant-evals-${{ github.ref }}

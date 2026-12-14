@@ -9,6 +9,9 @@ sealed interface AssistantEffect {
 
     /** The picked model wasn't saved; the one in use stays. */
     data object ModelSaveFailed : AssistantEffect
+
+    /** Open the terms and risk notice to read. */
+    data object OpenTerms : AssistantEffect
 }
 
 enum class AssistantError {

@@ -79,5 +79,29 @@ public sealed class StockNewsEntity : ITableEntity
     public int Label { get; set; }
 }
 
+/// <summary>
+/// The ECB's latest euro reference rates, one row in the stockdaily table: PartitionKey
+/// <see cref="Partition"/>, RowKey <see cref="Row"/> (the base currency). Replaced by every nightly run
+/// that fetches them; the stock agent's illustrate_allocation reads it.
+/// </summary>
+public sealed class StockFxEntity : ITableEntity
+{
+    /// <summary>"~" sorts after every ticker and no ticker contains it, like <see cref="StockDailyEntity.LatestPartition"/>.</summary>
+    public const string Partition = "~fx";
+
+    public const string Row = "EUR";
+
+    public string PartitionKey { get; set; } = Partition;
+    public string RowKey { get; set; } = Row;
+    public DateTimeOffset? Timestamp { get; set; }
+    public ETag ETag { get; set; }
+
+    /// <summary>The ECB's date of the rates (yyyy-MM-dd).</summary>
+    public string Date { get; set; } = "";
+
+    /// <summary>Currency → units per euro, as JSON, e.g. {"USD":1.0812,"GBP":0.8321}.</summary>
+    public string Rates { get; set; } = "{}";
+}
+
 /// <summary>The stockdaily and stocknews tables, so DI can tell them from the other tables.</summary>
 public sealed record StockTables(TableClient Daily, TableClient News);

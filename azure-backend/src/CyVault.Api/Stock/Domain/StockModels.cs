@@ -65,5 +65,6 @@ public sealed record StockDay(
     StockScore Score);
 
 /// <summary>What one nightly run did, for the log.</summary>
+/// <param name="FxRatesSaved">Whether the ECB's exchange rates were fetched and saved.</param>
 public sealed record StockScoringSummary(
-    int Scored, int Skipped, int HeadlinesLabelled, int TokensUsed, int NewsDeleted, bool Aborted = false);
+    int Scored, int Skipped, int HeadlinesLabelled, int TokensUsed, int NewsDeleted, bool Aborted = false, bool FxRatesSaved = false);

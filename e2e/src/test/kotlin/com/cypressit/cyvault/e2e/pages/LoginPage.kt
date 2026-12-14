@@ -2,11 +2,25 @@ package com.cypressit.cyvault.e2e.pages
 
 import com.cypressit.cyvault.testtags.LoginTags
 import com.cypressit.cyvault.testtags.MfaTags
+import com.cypressit.cyvault.testtags.TermsTags
 import com.cypressit.cyvault.testtags.VaultHomeTags
 import io.appium.java_client.AppiumBy
 import io.appium.java_client.AppiumDriver
 
 class LoginPage(driver: AppiumDriver) : BasePage(driver) {
+    /**
+     * A fresh install starts at the terms and risk notice, before sign-in: ticks the box and accepts, then
+     * waits for sign-in. Does nothing when this device already accepted them.
+     */
+    fun acceptTermsIfShown() = apply {
+        waitUntil { isShown(TermsTags.ACCEPT_BUTTON) || isShown(LoginTags.EMAIL_FIELD) }
+        if (isShown(TermsTags.ACCEPT_BUTTON)) {
+            find(TermsTags.AGREE_CHECKBOX).click()
+            find(TermsTags.ACCEPT_BUTTON).click()
+            check(waitUntil { isShown(LoginTags.EMAIL_FIELD) }) { "Sign-in did not appear after accepting the terms" }
+        }
+    }
+
     fun enterEmail(email: String) = apply { find(LoginTags.EMAIL_FIELD).sendKeys(email) }
 
     fun enterPassword(password: String) = apply { find(LoginTags.PASSWORD_FIELD).sendKeys(password) }
@@ -22,7 +36,7 @@ class LoginPage(driver: AppiumDriver) : BasePage(driver) {
      * few seconds, so it has to be read while waiting, not from the screenshot taken at the end.
      */
     fun signIn(email: String, password: String): VaultHomePage {
-        enterEmail(email).enterPassword(password).tapSignIn()
+        acceptTermsIfShown().enterEmail(email).enterPassword(password).tapSignIn()
         var failure: String? = null
         waitUntil {
             when {

@@ -130,4 +130,20 @@ public sealed class TableStockStoreTests : IAsyncLifetime
         Assert.Equal([4L], (await store.ListNewsAsync("XOM", Today.AddDays(-60), None)).Select(n => n.Id));
         Assert.Equal(0, await store.DeleteNewsBeforeAsync(Today.AddDays(-30), None));
     }
+
+    [Fact]
+    public async Task The_exchange_rates_read_back_replace_the_old_ones_and_stay_out_of_the_latest_rows()
+    {
+        Assert.Null(await store.GetFxRatesAsync(None));
+        await store.SaveDaysAsync([new StockDay("AAPL", Today, "Apple", "Information Technology", StockMetrics.None, null, 0,
+            new StockScore(50, 50, 50, 50, 50, 50))], None);
+
+        await store.SaveFxRatesAsync(new FxRates(Today.AddDays(-1), new Dictionary<string, double> { ["USD"] = 1.07 }), None);
+        await store.SaveFxRatesAsync(new FxRates(Today, new Dictionary<string, double> { ["USD"] = 1.0812, ["GBP"] = 0.8321 }), None);
+
+        var rates = await store.GetFxRatesAsync(None);
+        Assert.Equal(Today, rates!.Date);
+        Assert.Equal(new Dictionary<string, double> { ["GBP"] = 0.8321, ["USD"] = 1.0812 }, rates.PerEuro);
+        Assert.Equal(["AAPL"], (await store.ListLatestAsync(None)).Select(d => d.Ticker));
+    }
 }

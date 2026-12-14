@@ -93,4 +93,14 @@ public sealed class TableStockStore(StockTables tables) : IStockStore
             ticker, StockEntityMapper.DateKey(date), cancellationToken: cancellationToken);
         return row.HasValue ? StockEntityMapper.ToDomain(row.Value!) : null;
     }
+
+    public Task SaveFxRatesAsync(FxRates rates, CancellationToken cancellationToken) =>
+        tables.Daily.UpsertEntityAsync(StockEntityMapper.ToEntity(rates), TableUpdateMode.Replace, cancellationToken);
+
+    public async Task<FxRates?> GetFxRatesAsync(CancellationToken cancellationToken)
+    {
+        var row = await tables.Daily.GetEntityIfExistsAsync<StockFxEntity>(
+            StockFxEntity.Partition, StockFxEntity.Row, cancellationToken: cancellationToken);
+        return row.HasValue ? StockEntityMapper.ToDomain(row.Value!) : null;
+    }
 }

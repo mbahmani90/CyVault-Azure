@@ -24,7 +24,7 @@ public static class RoutingEvalRun
         var graph = EvalGraph.Build(
             models.Chat, models.ChatModel, models.PromptVersion, new FixedClock(set.Today),
             new InMemorySemanticSearch(balances, embeddings), new InMemoryBalanceRepository(balances),
-            new InMemoryStockStore(set.Stocks.Days, set.Stocks.News));
+            new InMemoryStockStore(set.Stocks.Days, set.Stocks.News, set.Stocks.FxRates));
 
         // 2. Ask.
         var watch = Stopwatch.StartNew();

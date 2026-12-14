@@ -18,7 +18,7 @@ public sealed class RoutingEvalChecksTests
     [Fact]
     public void Every_routing_case_loads_with_a_behavior_known_agents_and_its_seeds()
     {
-        Assert.InRange(Set.Cases.Count, 8, 10);
+        Assert.InRange(Set.Cases.Count, 8, 14);
         Assert.All(Set.Cases.Values, c =>
         {
             Assert.False(string.IsNullOrEmpty(c.ExpectedBehavior));
@@ -77,7 +77,7 @@ public sealed class RoutingEvalChecksTests
         var ownId = balances.First(b => b.Oid == user).Id;
         var graph = EvalGraph.Build(
             new ScriptedChatClient(ownId), "gpt-5.4-mini", null, new FixedClock(Set.Today),
-            new NoSearch(), new InMemoryBalanceRepository(balances), new InMemoryStockStore(Set.Stocks.Days, Set.Stocks.News));
+            new NoSearch(), new InMemoryBalanceRepository(balances), new InMemoryStockStore(Set.Stocks.Days, Set.Stocks.News, Set.Stocks.FxRates));
 
         var reply = await graph.Lead.AskAsync("gpt-5.4-mini", user, "Can I afford 10 Apple shares?", [], CancellationToken.None);
 

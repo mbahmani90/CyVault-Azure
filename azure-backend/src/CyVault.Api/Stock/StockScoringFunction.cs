@@ -8,7 +8,8 @@ namespace CyVault.Api.Stock;
 
 /// <summary>
 /// The nightly stock scoring: after the US close, fetch the S&amp;P 500's prices, measures and
-/// headlines from Finnhub, label the new headlines, score every stock and save the day's rows.
+/// headlines from Finnhub, label the new headlines, score every stock and save the day's rows, then
+/// the ECB's exchange rates.
 /// The schedule is the StockScoringSchedule app setting (NCRONTAB, UTC; Bicep sets 22:30 every day).
 /// Without a Finnhub key it logs and does nothing. Ranking by criteria, not investment advice.
 /// Docs: docs/azure/stock-data.md.
@@ -31,7 +32,7 @@ public sealed class StockScoringFunction(
         logger.LogInformation("Stock scoring started for {Count} stocks", universe.Count);
         var summary = await run.RunAsync(universe, cancellationToken);
         logger.LogInformation(
-            "Stock scoring finished: {Scored} scored, {Skipped} skipped, {Labelled} headlines labelled, {Tokens} tokens used, {Deleted} old headlines deleted, aborted: {Aborted}",
-            summary.Scored, summary.Skipped, summary.HeadlinesLabelled, summary.TokensUsed, summary.NewsDeleted, summary.Aborted);
+            "Stock scoring finished: {Scored} scored, {Skipped} skipped, {Labelled} headlines labelled, {Tokens} tokens used, {Deleted} old headlines deleted, aborted: {Aborted}, exchange rates saved: {FxRatesSaved}",
+            summary.Scored, summary.Skipped, summary.HeadlinesLabelled, summary.TokensUsed, summary.NewsDeleted, summary.Aborted, summary.FxRatesSaved);
     }
 }

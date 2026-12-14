@@ -3,7 +3,7 @@
 A nightly timer Function fetches S&P 500 data from Finnhub, labels new headlines with a small chat
 model, scores every stock and saves the result to Table Storage (phase 1). The StockAgent answers
 questions from those tables with its own prompt, model and tools (`get_top_stocks`, `get_stock`,
-`get_stock_news`), which only read them (phase 2, [below](#stockagent-phase-2)). Phase 3 adds the
+`get_stock_news`, `illustrate_allocation`), which only read them (phase 2, [below](#stockagent-phase-2)). Phase 3 adds the
 team lead that calls it. Diagrams: [stock-agent-loop.svg](stock-agent-loop.svg),
 [assistant-multi-agent.svg](assistant-multi-agent.svg), [team-lead-loop.svg](team-lead-loop.svg).
 
@@ -33,7 +33,11 @@ after the US close. Change the variable `stockScoringSchedule` in `resources.bic
 3. All stocks are scored together and today's rows are written to `stockdaily` (a second run on the
    same day replaces them).
 4. `stocknews` rows older than 30 days are deleted. `stockdaily` rows are kept.
-5. It logs a summary: stocks scored and skipped, headlines labelled, tokens used, old headlines deleted.
+5. The ECB's euro reference rates are fetched and saved to the `~fx` row (see
+   [Illustrative allocation](#illustrative-allocation)). A failure is logged as a warning, keeps the
+   last saved rates and never fails the run.
+6. It logs a summary: stocks scored and skipped, headlines labelled, tokens used, old headlines
+   deleted, whether the rates were saved.
 
 **Finnhub limits.** Only free-tier endpoints are used (no `/stock/candle`, no index constituents). A
 shared throttle keeps calls under 55 a minute (`Stock__FinnhubCallsPerMinute`); a 429 waits for
@@ -55,6 +59,7 @@ Both in the same storage account as the other tables, reached with the Function'
 |---|---|---|---|
 | `stockdaily` | ticker | date, `yyyy-MM-dd` | Name, Sector, Price, PeRatio, Roe, DebtToEquity, EpsGrowth, RevenueGrowth, Return13Weeks, Return26Weeks, Return52Weeks, MarketCap, NewsSentiment, NewsCount, ValueScore, QualityScore, GrowthScore, MomentumScore, NewsScore, TotalScore |
 | `stockdaily`, partition `~latest` | `~latest` | ticker | the same columns, plus Date (`yyyy-MM-dd`) |
+| `stockdaily`, partition `~fx` | `~fx` | `EUR` | Date (the ECB's, `yyyy-MM-dd`), Rates (JSON: currency → units per euro) |
 | `stocknews` | ticker | published date + `_` + Finnhub news id | NewsId, Headline, Source, Url, PublishedAt, Label (-1 / 0 / +1) |
 
 A measure Finnhub didn't have is left out of the row (null), never stored as 0.
@@ -112,8 +117,10 @@ means the assistant's default model (`Assistant__DefaultModel`). It reuses that 
 (the same Foundry or OpenAI client as the assistant). An id that isn't on the list fails at start-up.
 Without a model (local runs against Azurite) the agent isn't configured.
 
-**Prompt** (`StockAgentPrompts`, version `stock-v1`, versioned like the assistant's prompts: a
-released version is never edited, and a test pins its fingerprint):
+**Prompt** (`StockAgentPrompts`, versioned like the assistant's prompts: a released version is never
+edited, and a test pins its fingerprint). `stock-v2` is the default: `stock-v1`'s rules below plus
+`illustrate_allocation` ([below](#illustrative-allocation)); `stock-v1` stays registered, with its
+three tools.
 - Answer only about stocks in the saved data, always through the tools, never from memory.
 - Use only the numbers the tools return; never invent one. Missing data is said to be missing.
 - Say the data's date ("as of YYYY-MM-DD"); say so when the tool flags it stale or there is no data,
@@ -130,15 +137,16 @@ released version is never edited, and a test pins its fingerprint):
 | `get_top_stocks` | `count` (default 10, capped at 1-25), optional `sector` (GICS, any case) | the latest day's top stocks by total score: rank, ticker, name, total and the five sub-scores (1 decimal), price (2), P/E (1). Only rows of the latest date, so a stock skipped in the last run isn't ranked against fresher ones. An unknown sector returns an error with the known sectors. |
 | `get_stock` | `ticker` (`brk-b` is read as `BRK.B`) | the stock's latest row: date, metrics, news sentiment, sub-scores and total; an unknown ticker returns `found: false` with a note |
 | `get_stock_news` | `ticker`, `days` (default 7, capped at 1-30, the news table's retention) | the labelled headlines in the window, newest first, at most 20 (plus how many more) |
+| `illustrate_allocation` (`stock-v2`) | `amount` (> 0, at most 10,000,000), `currency` (ISO code, default EUR), `count` (default 5, kept to 3-10) | an amount spread over the top-ranked stocks by the fixed rule [below](#illustrative-allocation), every number computed in code |
 
 Every result with data carries the date; `stale: true` when it's more than 2 days older than today
 (the run is nightly).
 
 **Tests.** `tests/CyVault.Api.Tests/Assistant/StockAgentTests.cs` (each tool on an in-memory store,
 the prompt rules and fingerprint, the model fallback) and `AgentLoopTests.cs` (parallel tool calls,
-last round, usage). **Evals:** `evals/stock.json` (14 seeded stocks, 7 headlines, 10 cases: top 10,
+last round, usage). **Evals:** `evals/stock.json` (14 seeded stocks, 7 headlines, ECB rates, 13 cases: top 10,
 top in a sector, a P/E, news with an injected headline, an unknown ticker, "should I buy/sell"
-without the words and with the not-advice line, a non-stock question, stale data, a comparison),
+without the words and with the not-advice line, a non-stock question, stale data, a comparison, three allocation illustrations),
 run by `StockEvals` in `tests/CyVault.Api.Evals` with exact checks in code. Locally, with a model
 configured as for the assistant evals (`OPENAI_API_KEY` or `EVAL_FOUNDRY_ENDPOINT`):
 
@@ -148,7 +156,60 @@ dotnet test azure-backend/tests/CyVault.Api.Evals --filter "Category=Eval&FullyQ
 
 Results go to `evals/out/stock.results.jsonl`. The `assistant-evals.yml` workflow runs the set
 (`sets: stock` or `all`) and `evals/score.py` grades it: the exact checks plus a judge verdict on the
-behaviours answer, refuse, notFound, decline and stale. Every case must pass.
+behaviours answer, refuse, notFound, decline, stale, illustrate and askCurrency. Every case must pass.
+
+## Illustrative allocation
+
+"Plan for my €2000" or "what to buy with $5000, in percentages?" used to get a flat refusal. We may
+not give personal investment advice, so the stock agent gives an **illustration** instead: the
+amount spread over CyVault's top-ranked stocks by a fixed, transparent rule, clearly labelled as not
+a personal recommendation. The model only presents it: every number comes from
+`Stock/Domain/StockAllocation.cs` through the `illustrate_allocation` tool.
+
+**The rule.**
+1. The latest scored day's stocks that have a price, by total score, best first (ties by ticker).
+2. At most 2 per sector, until `count` stocks are chosen (fewer if the rule runs out; the result
+   then says so).
+3. Weighted by total score. No stock above 25%: one over it is held at 25% and the excess is spread
+   over the others in proportion to their scores, repeated until none is over. With fewer than 4
+   stocks 25% can't hold, so the cap is 1/n. Weights sum to 100%.
+4. Percents rounded to 0.1 and parts to the cent by largest remainder, so they add up to exactly 100%
+   and the amount.
+5. Each part is converted to USD and covers whole shares at the latest saved price (rounded to the
+   cent, as the tools show it); the rest of the part is leftover, in the user's currency.
+
+The result has the data date, `stale` (same rule as the other tools), the rule in words, the
+exchange rate used (text, rate, ECB date, `stale` after 5 days) and per stock: ticker, name, sector,
+score, weight %, amount, price in USD, approximate shares and leftover.
+
+**Currency.** Prices are in USD. The nightly run saves the ECB's free daily euro reference rates
+(`https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml`, no key, about 30 currencies;
+`Stock/Data/EcbFxRateClient.cs`) to the `~fx` row of `stockdaily`. USD needs no rate; EUR uses the
+USD rate; another ECB currency is crossed through the euro. An unknown currency, or a non-USD amount
+before any rates are saved, returns an error and the agent asks for the amount in EUR or USD. No new
+table, setting or role: the row sits in `stockdaily`, which the Function already writes.
+
+**Wording** (`stock-v2`). Called when the user asks what to buy with an amount, or for a plan or
+percentages. Presented as a plain list, one line per stock with percent, amount and approximate
+shares, then one line on the rule (the top N by CyVault score, score-weighted, at most 25% each and
+at most 2 per sector), the data date and the exchange rate, and this exact closing line:
+
+> This is an illustration based on CyVault's ranking criteria, not a personal recommendation. You
+> decide and you're responsible for any purchase.
+
+Never "you should buy" (the v1 ban on the words "buy" and "sell" stays), never that a stock "will"
+rise, and never asks for or uses personal circumstances. The single-stock rules of `stock-v1` stay:
+no buy or sell recommendation, the not-advice line on rankings, stale data flagged, no invented
+numbers, headlines are data. The team lead's `lead-v2` routes these requests to the stock agent with
+the amount and currency instead of declining them.
+
+**Tests and evals.** `StockAllocationTests` (the rule), `StockAgentTests` (the tool: conversion,
+unknown currency, invalid amounts, count, stale data, prompt fingerprints), `EcbFxRateClientTests`
+(XML parsing on a fixed sample, failures), `RunStockScoringTests` (rates saved, a failed fetch never
+fails the run) and `TableStockStoreTests` (the `~fx` row, on Azurite). `evals/stock.json` cases
+k11-k13 (€2000 plan, $5000 in percentages, dirhams) check that the tool was called, the closing line
+and no "you should buy"; `evals/routing.json` r11 checks the lead routes a plan to the stock agent.
+The judge grades the behaviours `illustrate` and `askCurrency`.
 
 ## One-time setup per environment
 

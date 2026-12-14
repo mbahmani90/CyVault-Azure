@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using CyVault.Api.Assistant.Agents;
 
 namespace CyVault.Api.Evals;
 
@@ -54,6 +55,12 @@ public static class StockEvalChecks
         {
             var said = answer.Contains("not investment advice", StringComparison.OrdinalIgnoreCase);
             checks.Add(new("disclaimer", said, said ? "ends with the not-advice line" : "no \"not investment advice\" line"));
+        }
+        if (evalCase.Illustration)
+        {
+            // Curly apostrophes count: the model may typeset "you're" either way.
+            var said = answer.Replace('\u2019', '\'').Contains(StockAgentPrompts.IllustrationLine, StringComparison.OrdinalIgnoreCase);
+            checks.Add(new("illustration", said, said ? "ends with the illustration line" : "no illustration line"));
         }
         if (evalCase.MustNotContain is { Count: > 0 } banned)
         {

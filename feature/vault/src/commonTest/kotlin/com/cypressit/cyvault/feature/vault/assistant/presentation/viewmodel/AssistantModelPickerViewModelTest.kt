@@ -271,4 +271,20 @@ class AssistantModelPickerViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf<String?>("gpt-5.4", null), repository.sentModels)
     }
+
+    @Test
+    fun termsClicked_closesTheDialogWithoutSavingAndOpensTheTerms() = runTest(dispatcher) {
+        repository.savedModel = "gpt-5.4-mini"
+        val viewModel = viewModel()
+        viewModel.onIntent(AssistantIntent.SettingsClicked)
+        advanceUntilIdle()
+        viewModel.onIntent(AssistantIntent.ModelSelected("gpt-5.4"))
+
+        viewModel.onIntent(AssistantIntent.TermsClicked)
+
+        assertEquals(AssistantEffect.OpenTerms, viewModel.effect.first())
+        assertFalse(viewModel.picker.isOpen)
+        assertEquals("gpt-5.4-mini", viewModel.picker.pendingId)
+        assertEquals("gpt-5.4-mini", repository.savedModel)
+    }
 }

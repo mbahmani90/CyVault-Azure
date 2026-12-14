@@ -37,7 +37,8 @@ import kotlin.time.Duration.Companion.minutes
  * The assistant tab: the user asks about their money and the answers appear as a conversation.
  * Each question goes to the API with the earlier turns, so follow-ups like "what about October?" work.
  * Each answer can be liked or disliked; with a dislike, the user may share the chat to help improve
- * the assistant. The settings icon opens a dialog to pick the chat model for the next questions.
+ * the assistant. The settings icon opens a dialog to pick the chat model for the next questions, with a link
+ * to the terms and risk notice.
  */
 class AssistantViewModel(
     private val askAssistant: AskAssistantUseCase,
@@ -90,15 +91,22 @@ class AssistantViewModel(
                 }
             }
             AssistantIntent.ConfirmModel -> confirmModel()
-            AssistantIntent.DismissDialog -> updatePicker {
-                it.copy(isOpen = false, isMenuExpanded = false, pendingId = it.selectedId)
-            }
+            AssistantIntent.DismissDialog -> closeModelPicker()
             AssistantIntent.RetryModels -> loadModelsOnce()
+            AssistantIntent.TermsClicked -> {
+                closeModelPicker()
+                viewModelScope.launch { _effect.send(AssistantEffect.OpenTerms) }
+            }
         }
     }
 
     private fun updatePicker(transform: (ModelPickerState) -> ModelPickerState) {
         _state.update { it.copy(modelPicker = transform(it.modelPicker)) }
+    }
+
+    /** Closes the dialog without saving: the model picked but not confirmed is dropped. */
+    private fun closeModelPicker() = updatePicker {
+        it.copy(isOpen = false, isMenuExpanded = false, pendingId = it.selectedId)
     }
 
     /** Opens the dialog on the model in use; the models load the first time only. */

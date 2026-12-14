@@ -12,9 +12,12 @@ import com.cypressit.cyvault.feature.vault.VaultHomeScreen
 import com.cypressit.cyvault.navigation.AddCardRoute
 import com.cypressit.cyvault.navigation.AssistantRoute
 import com.cypressit.cyvault.navigation.AuthGraphRoute
+import com.cypressit.cyvault.navigation.TermsNoticeRoute
+import com.cypressit.cyvault.navigation.TermsRoute
 import com.cypressit.cyvault.navigation.VaultHomeRoute
 import com.cypressit.cyvault.navigation.authGraph
 import com.cypressit.cyvault.navigation.navigateClearingBackStack
+import com.cypressit.cyvault.navigation.termsDestinations
 import com.cypressit.cyvault.systemdesign.components.exposeTestTags
 import com.cypressit.cyvault.systemdesign.theme.CyTheme
 
@@ -29,10 +32,12 @@ fun App() {
 
         NavHost(
             navController = navController,
-            startDestination = AuthGraphRoute,
+            // The terms come first; once accepted (now or before) they make way for sign-in.
+            startDestination = TermsRoute,
             // Lets the :e2e tests find screens' test tags
             modifier = Modifier.exposeTestTags(),
         ) {
+            termsDestinations(navController)
             authGraph(navController)
 
             composable<VaultHomeRoute> {
@@ -49,6 +54,7 @@ fun App() {
                 val homeEntry = remember(entry) { navController.getBackStackEntry<VaultHomeRoute>() }
                 AssistantScreen(
                     onBack = { navController.popBackStack() },
+                    onOpenTerms = { navController.navigate(TermsNoticeRoute) { launchSingleTop = true } },
                     viewModelStoreOwner = homeEntry,
                 )
             }

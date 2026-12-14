@@ -192,22 +192,28 @@ public sealed class StockAgentTests
     }
 
     [Fact]
-    public void The_prompt_has_the_rules_the_three_tools_and_a_pinned_fingerprint()
+    public void The_prompt_has_the_rules_the_four_tools_and_a_pinned_fingerprint()
     {
         var prompt = StockAgentPrompts.Current;
 
+        Assert.Equal("stock-v2", prompt.Version);
         Assert.Contains(StockAgentPrompts.NotAdviceLine, prompt.Instructions);
+        Assert.Contains(StockAgentPrompts.IllustrationLine, prompt.Instructions);
         Assert.Contains("\"buy\"", prompt.Instructions);
         Assert.Contains("\"sell\"", prompt.Instructions);
         Assert.Contains("as of YYYY-MM-DD", prompt.Instructions);
         Assert.Contains("stale", prompt.Instructions);
-        Assert.Equal(["get_top_stocks", "get_stock", "get_stock_news"], prompt.Tools.Select(t => t.FunctionName));
+        Assert.Contains("personal circumstances", prompt.Instructions);
+        Assert.Equal(["get_top_stocks", "get_stock", "get_stock_news", "illustrate_allocation"], prompt.Tools.Select(t => t.FunctionName));
+        // v1 stays as released, without the new tool.
+        Assert.Equal(["get_top_stocks", "get_stock", "get_stock_news"], StockAgentPrompts.All["stock-v1"].Tools.Select(t => t.FunctionName));
         Assert.All(StockAgentPrompts.All, e => Assert.Equal(e.Key, e.Value.Version));
 
         // Changed the instructions or a tool? Never edit a released version: add a new one.
         var expected = new Dictionary<string, string>
         {
             ["stock-v1"] = "511c8dc28c4813c582ecf1be9d4bc252c643347403a9e1bff808db4f7a74f224",
+            ["stock-v2"] = "d7e46757d5f0d8dad2b2a3ac02191d8c7050d454e513ac75f3da84330453d64a",
         };
         Assert.Equal(
             expected.OrderBy(e => e.Key),
@@ -247,7 +253,9 @@ public sealed class StockAgentTests
         Assert.Equal(new AssistantUsage("gpt-5.4-mini", 2, 2_000, 0, 200), result.Usage);
         var first = model.Calls[0];
         Assert.Contains("Today is 2026-12-14.", first.Messages[0].Content[0].Text);
-        Assert.Equal(3, first.Options!.Tools.Count);
+        Assert.Equal(
+            ["get_top_stocks", "get_stock", "get_stock_news", "illustrate_allocation"],
+            first.Options!.Tools.Select(t => t.FunctionName));
         var results = model.Calls[1].Messages.OfType<ToolChatMessage>().Select(m => m.Content[0].Text).ToList();
         Assert.Contains("\"MSFT\"", results[0]);
         Assert.Contains("\"found\":true", results[1]);
@@ -260,5 +268,164 @@ public sealed class StockAgentTests
 
         Assert.False(agent.IsConfigured);
         await Assert.ThrowsAsync<InvalidOperationException>(() => agent.AskAsync("Top 10?", None));
+    }
+
+    // ---------------------------------------------------------------- illustrate_allocation
+
+    private static StockDay Priced(string ticker, double total, string sector, double price, DateOnly? date = null) =>
+        Day(ticker, total, sector, date) with { Metrics = StockMetrics.None with { Price = price } };
+
+    private static readonly FxRates Rates = new(Today.AddDays(-1), new Dictionary<string, double> { ["USD"] = 1.25, ["GBP"] = 0.8 });
+
+    private async Task SeedRanking(DateOnly? date = null)
+    {
+        await store.SaveDaysAsync(
+        [
+            Priced("NVDA", 90, "Information Technology", 200, date),
+            Priced("MSFT", 80, "Information Technology", 500, date),
+            Priced("AAPL", 75, "Information Technology", 250, date),
+            Priced("JPM", 70, "Financials", 300, date),
+            Priced("LLY", 60, "Health Care", 900, date),
+            Priced("XOM", 50, "Energy", 100, date),
+            Priced("KO", 40, "Consumer Staples", 70, date),
+        ], None);
+        store.FxRates = Rates;
+    }
+
+    private static List<double> Weights(JsonElement result) =>
+        result.GetProperty("stocks").EnumerateArray().Select(s => s.GetProperty("weightPercent").GetDouble()).ToList();
+
+    [Fact]
+    public async Task An_allocation_spreads_the_amount_by_the_rule_with_every_number_computed()
+    {
+        await SeedRanking();
+
+        var result = await Run("illustrate_allocation", """{"amount":2000}""");
+
+        Assert.True(result.GetProperty("illustration").GetBoolean());
+        Assert.Equal("2026-12-14", result.GetProperty("date").GetString());
+        Assert.False(result.TryGetProperty("stale", out _));
+        Assert.Equal("EUR", result.GetProperty("currency").GetString());
+        Assert.Equal(2000m, result.GetProperty("amount").GetDecimal());
+        // AAPL is the third Information Technology stock: at most 2 per sector.
+        Assert.Equal(["NVDA", "MSFT", "JPM", "LLY", "XOM"], Tickers(result));
+        Assert.Equal(100, Weights(result).Sum(), 9);
+        Assert.All(Weights(result), w => Assert.True(w <= 25));
+        Assert.Equal(2000m, result.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("amount").GetDecimal()));
+        Assert.StartsWith("The top 5 stocks by CyVault total score", result.GetProperty("rule").GetString());
+
+        var rate = result.GetProperty("exchangeRate");
+        Assert.Equal("1 EUR = 1.25 USD", rate.GetProperty("text").GetString());
+        Assert.Equal("2026-12-13", rate.GetProperty("date").GetString());
+
+        // NVDA: score 90 of 350 = 25.7% is capped at 25%: 500 EUR = 625 USD = 3 shares at 200, 25 USD = 20 EUR left.
+        var nvda = result.GetProperty("stocks")[0];
+        Assert.Equal(25, nvda.GetProperty("weightPercent").GetDouble());
+        Assert.Equal(500m, nvda.GetProperty("amount").GetDecimal());
+        Assert.Equal(200, nvda.GetProperty("priceUsd").GetDouble());
+        Assert.Equal(3, nvda.GetProperty("approxShares").GetInt32());
+        Assert.Equal(20m, nvda.GetProperty("leftover").GetDecimal());
+        Assert.Equal("Information Technology", nvda.GetProperty("sector").GetString());
+        Assert.Equal(90, nvda.GetProperty("score").GetDouble());
+        Assert.Equal(
+            result.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("leftover").GetDecimal()),
+            result.GetProperty("totalLeftover").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Usd_needs_no_rates_and_other_currencies_are_crossed_through_the_euro()
+    {
+        await SeedRanking();
+        store.FxRates = null;
+
+        var usd = await Run("illustrate_allocation", """{"amount":5000,"currency":"usd","count":3}""");
+        var eur = await Run("illustrate_allocation", """{"amount":5000,"currency":"EUR"}""");
+
+        Assert.Equal("USD", usd.GetProperty("currency").GetString());
+        Assert.False(usd.TryGetProperty("exchangeRate", out _));
+        Assert.Equal(3, usd.GetProperty("count").GetInt32());
+        // 3 stocks: the cap becomes 1/3, so all equal.
+        Assert.Equal([33.4, 33.3, 33.3], Weights(usd));
+        Assert.Contains("only USD", eur.GetProperty("error").GetString());
+
+        store.FxRates = Rates;
+        var gbp = await Run("illustrate_allocation", """{"amount":1000,"currency":"GBP"}""");
+        // 1 GBP = 1.25 / 0.8 = 1.5625 USD.
+        Assert.Equal("1 GBP = 1.5625 USD", gbp.GetProperty("exchangeRate").GetProperty("text").GetString());
+    }
+
+    [Theory]
+    [InlineData("AED")]
+    [InlineData("BTC")]
+    [InlineData("euros")]
+    public async Task An_unknown_currency_is_an_error_that_asks_for_eur_or_usd(string currency)
+    {
+        await SeedRanking();
+
+        var result = await Run("illustrate_allocation", $$"""{"amount":2000,"currency":"{{currency}}"}""");
+
+        Assert.Contains("EUR or USD", result.GetProperty("error").GetString());
+        Assert.False(result.TryGetProperty("stocks", out _));
+    }
+
+    [Theory]
+    [InlineData("""{}""", "amount")]
+    [InlineData("""{"amount":"lots"}""", "amount")]
+    [InlineData("""{"amount":0}""", "more than 0")]
+    [InlineData("""{"amount":-50}""", "more than 0")]
+    [InlineData("""{"amount":0.001}""", "more than 0")]
+    [InlineData("""{"amount":10000000.01}""", "at most 10,000,000")]
+    [InlineData("""{"amount":1e300}""", "at most 10,000,000")]
+    public async Task An_invalid_amount_is_an_error(string arguments, string message)
+    {
+        await SeedRanking();
+
+        var result = await Run("illustrate_allocation", arguments);
+
+        Assert.Contains(message, result.GetProperty("error").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"amount":2000,"count":1}""", 3)]
+    [InlineData("""{"amount":2000,"count":50}""", 10)]
+    [InlineData("""{"amount":"2000","count":"4"}""", 4)]
+    public async Task The_count_is_kept_between_3_and_10(string arguments, int expected)
+    {
+        await store.SaveDaysAsync(
+            Enumerable.Range(1, 20).Select(i => Priced($"T{i:00}", i, $"Sector {i}", 10)).ToList(), None);
+        store.FxRates = Rates;
+
+        var result = await Run("illustrate_allocation", arguments);
+
+        Assert.Equal(expected, result.GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task Fewer_eligible_stocks_than_asked_says_so()
+    {
+        await store.SaveDaysAsync([Priced("A", 90, "Tech", 10), Priced("B", 80, "Tech", 10), Priced("C", 70, "Tech", 10), Priced("D", 60, "Energy", 10)], None);
+
+        var result = await Run("illustrate_allocation", """{"amount":1000,"currency":"USD"}""");
+
+        Assert.Equal(["A", "B", "D"], Tickers(result));
+        Assert.Equal(5, result.GetProperty("requestedCount").GetInt32());
+        Assert.Contains("Only 3 stocks", result.GetProperty("note").GetString());
+        Assert.Equal(100, Weights(result).Sum(), 9);
+    }
+
+    [Fact]
+    public async Task Old_data_and_old_rates_are_flagged_stale_and_no_data_says_so()
+    {
+        Assert.Equal("No stock data has been saved yet.",
+            (await Run("illustrate_allocation", """{"amount":100,"currency":"USD"}""")).GetProperty("note").GetString());
+
+        await SeedRanking(Today.AddDays(-3));
+        store.FxRates = Rates with { Date = Today.AddDays(-6) };
+
+        var result = await Run("illustrate_allocation", """{"amount":2000}""");
+
+        Assert.True(result.GetProperty("stale").GetBoolean());
+        Assert.Equal("2026-12-11", result.GetProperty("date").GetString());
+        Assert.True(result.GetProperty("exchangeRate").GetProperty("stale").GetBoolean());
     }
 }

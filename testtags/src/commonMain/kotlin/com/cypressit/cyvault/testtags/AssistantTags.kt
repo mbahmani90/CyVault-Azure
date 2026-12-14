@@ -23,4 +23,5 @@ object AssistantTags {
     const val MODEL_RETRY = "assistant_model_retry"
     const val MODEL_CONFIRM = "assistant_model_confirm"
     const val MODEL_CANCEL = "assistant_model_cancel"
+    const val TERMS_BUTTON = "assistant_terms_button"
 }

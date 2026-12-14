@@ -151,6 +151,13 @@ builder.Services.AddSingleton<INewsLabeller>(sp =>
         labelModel?.Id ?? "",
         sp.GetRequiredService<ILogger<ChatNewsLabeller>>());
 });
+// The ECB's free daily euro reference rates (no key), saved after the stocks for illustrate_allocation.
+builder.Services.AddHttpClient<EcbFxRateClient>(http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(30);
+    http.MaxResponseContentBufferSize = EcbFxRateClient.MaxResponseBytes;
+});
+builder.Services.AddTransient<IFxRateSource>(sp => sp.GetRequiredService<EcbFxRateClient>());
 builder.Services.AddTransient<RunStockScoring>();
 // The stock sub-agent: its own prompt and tools over the stock tables, on StockAgent:Model (else the
 // assistant's default), with that model's client from the list above. The team lead calls it.
