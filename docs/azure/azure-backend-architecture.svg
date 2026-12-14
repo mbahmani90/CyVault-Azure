@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 830" width="1160" height="830" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 1000" width="1160" height="1000" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
   <title>CyVault — Azure backend architecture</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -13,42 +13,47 @@
       .t-group { font-size: 15px; font-weight: 700; fill: #0F172A; }
       .t-groupsub { font-size: 11.5px; fill: #475569; }
       .t-box { font-size: 13.5px; font-weight: 700; fill: #0F172A; text-anchor: middle; }
+      .t-boxs { font-size: 12px; font-weight: 700; fill: #0F172A; text-anchor: middle; }
       .t-boxsub { font-size: 11px; fill: #475569; text-anchor: middle; }
       .t-mono { font-size: 10.5px; fill: #334155; text-anchor: middle; font-family: Consolas, 'SFMono-Regular', Menlo, monospace; }
-      .t-chip { font-size: 11px; fill: #0F172A; text-anchor: middle; font-family: Consolas, 'SFMono-Regular', Menlo, monospace; }
+      .t-chip { font-size: 10.5px; fill: #0F172A; text-anchor: middle; font-family: Consolas, 'SFMono-Regular', Menlo, monospace; }
       .t-lbl { font-size: 10.5px; fill: #334155; }
       .t-lblc { font-size: 10.5px; fill: #334155; text-anchor: middle; }
       .t-blue { font-size: 10.5px; fill: #0284C7; }
       .t-note { font-size: 12px; fill: #1E293B; }
-      .panel { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 1.2; }
       .b-app { fill: #E0EDFF; stroke: #2563EB; stroke-width: 1.4; }
       .b-id { fill: #EDE9FE; stroke: #7C3AED; stroke-width: 1.4; }
       .b-fn { fill: #F0F9FF; stroke: #0284C7; stroke-width: 1.6; }
       .b-mod { fill: #FFFFFF; stroke: #7DD3FC; stroke-width: 1.2; }
       .b-store { fill: #FFF1DC; stroke: #D97706; stroke-width: 1.4; }
       .b-chip { fill: #FFFFFF; stroke: #F59E0B; stroke-width: 1; }
+      .b-chipnew { fill: #FFFFFF; stroke: #0D9488; stroke-width: 1.2; }
       .b-kv { fill: #FEE2E2; stroke: #DC2626; stroke-width: 1.4; }
       .b-ext { fill: #F1F5F9; stroke: #64748B; stroke-width: 1.4; }
       .b-ai { fill: #CCFBF1; stroke: #0D9488; stroke-width: 1.4; }
+      .b-agent { fill: #FFFFFF; stroke: #0D9488; stroke-width: 1.2; }
       .b-srch { fill: #FEF9C3; stroke: #CA8A04; stroke-width: 1.4; }
       .b-mon { fill: #DCFCE7; stroke: #16A34A; stroke-width: 1.4; }
+      .b-mkt { fill: #FFEDD5; stroke: #EA580C; stroke-width: 1.4; }
       .req { stroke: #475569; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+      .thin { stroke: #0D9488; stroke-width: 1.2; fill: none; marker-end: url(#arrow); }
       .push { stroke: #0284C7; stroke-width: 1.6; fill: none; stroke-dasharray: 6 4; marker-end: url(#arrowBlue); }
     </style>
   </defs>
 
-  <rect width="1160" height="830" fill="#F8FAFC"/>
+  <rect width="1160" height="1000" fill="#F8FAFC"/>
 
   <!-- Title -->
   <text x="30" y="36" class="t-title">CyVault — Azure backend architecture</text>
-  <text x="30" y="58" class="t-sub">Building blocks and who talks to whom · deployed with azd + Bicep (azure-backend/infra) · every Azure call uses the Function's Managed Identity, no keys</text>
+  <text x="30" y="58" class="t-sub">Building blocks and who talks to whom · deployed with azd + Bicep (azure-backend/infra) · Azure calls use the Function's Managed Identity; outside keys live in Key Vault</text>
 
   <!-- ===== Left column: client + identity ===== -->
-  <rect x="30" y="100" width="220" height="120" rx="10" class="b-app"/>
-  <text x="140" y="138" class="t-box">CyVault app</text>
-  <text x="140" y="158" class="t-boxsub">Android · iOS (KMP)</text>
-  <text x="140" y="176" class="t-boxsub">MSAL native auth</text>
-  <text x="140" y="194" class="t-boxsub">Room cache · device key</text>
+  <rect x="30" y="100" width="220" height="130" rx="10" class="b-app"/>
+  <text x="140" y="134" class="t-box">CyVault app</text>
+  <text x="140" y="154" class="t-boxsub">Android · iOS (KMP)</text>
+  <text x="140" y="172" class="t-boxsub">MSAL native auth</text>
+  <text x="140" y="190" class="t-boxsub">Room cache · device key</text>
+  <text x="140" y="208" class="t-boxsub">terms on first launch · model choice</text>
 
   <rect x="30" y="300" width="220" height="140" rx="10" class="b-id"/>
   <text x="140" y="334" class="t-box">Entra External ID</text>
@@ -58,11 +63,11 @@
   <text x="140" y="408" class="t-boxsub">issues the access token</text>
   <text x="140" y="426" class="t-boxsub">(user id = oid)</text>
 
-  <line x1="140" y1="220" x2="140" y2="298" class="req"/>
-  <text x="148" y="264" class="t-lbl">sign in</text>
+  <line x1="140" y1="230" x2="140" y2="298" class="req"/>
+  <text x="148" y="268" class="t-lbl">sign in</text>
 
   <!-- ===== Function App ===== -->
-  <rect x="290" y="90" width="400" height="490" rx="12" class="b-fn"/>
+  <rect x="290" y="90" width="400" height="670" rx="12" class="b-fn"/>
   <text x="306" y="114" class="t-group">Function App  func-cyvault</text>
   <text x="306" y="132" class="t-groupsub">Flex Consumption (FC1) · .NET isolated · Linux</text>
   <text x="306" y="148" class="t-groupsub">System-assigned Managed Identity · REST API /api/me/*</text>
@@ -112,11 +117,34 @@
   <text x="397" y="526" class="t-mono">me/signout</text>
   <text x="397" y="544" class="t-boxsub">SignInSessions</text>
 
-  <rect x="495" y="486" width="175" height="78" rx="8" class="b-mod" style="stroke:#0D9488"/>
-  <text x="582" y="508" class="t-box">Assistant</text>
-  <text x="582" y="526" class="t-mono">me/assistant</text>
-  <text x="582" y="544" class="t-boxsub">AssistantChat (agent loop) · Tools</text>
-  <text x="582" y="558" class="t-boxsub">TextEmbeddings · UsageLog</text>
+  <rect x="495" y="486" width="175" height="78" rx="8" class="b-mod" style="stroke:#EA580C"/>
+  <text x="582" y="506" class="t-box">Stock scoring</text>
+  <text x="582" y="522" class="t-mono">timer 22:30 UTC</text>
+  <text x="582" y="538" class="t-boxsub">S&amp;P 500 scored nightly</text>
+  <text x="582" y="553" class="t-boxsub">news labelled · FX rates</text>
+
+  <!-- Assistant: team lead + sub-agents -->
+  <rect x="310" y="574" width="360" height="172" rx="8" class="b-mod" style="stroke:#0D9488;stroke-width:1.6"/>
+  <text x="490" y="594" class="t-box">Assistant</text>
+  <text x="490" y="610" class="t-mono">me/assistant · /models · /feedback</text>
+
+  <rect x="322" y="618" width="336" height="22" rx="5" fill="#FEF3C7" stroke="#D97706" stroke-width="1"/>
+  <text x="490" y="633" class="t-boxsub">Limits per user: 10/min · 200/day · 300k tokens/day (429)</text>
+
+  <rect x="322" y="648" width="336" height="30" rx="6" class="b-agent" style="fill:#F0FDFA"/>
+  <text x="490" y="661" class="t-boxs">Team lead (lead-v2)</text>
+  <text x="490" y="674" class="t-boxsub">user's chosen model · AgentLoop · routes in parallel</text>
+
+  <line x1="404" y1="678" x2="404" y2="690" class="thin"/>
+  <line x1="576" y1="678" x2="576" y2="690" class="thin"/>
+
+  <rect x="322" y="692" width="164" height="46" rx="6" class="b-agent"/>
+  <text x="404" y="709" class="t-boxs">AccountsAgent</text>
+  <text x="404" y="725" class="t-boxsub">search · sum balances</text>
+
+  <rect x="494" y="692" width="164" height="46" rx="6" class="b-agent"/>
+  <text x="576" y="709" class="t-boxs">StockAgent</text>
+  <text x="576" y="725" class="t-boxsub">top · stock · news · allocation</text>
 
   <!-- App -> Function, Entra -> Function -->
   <line x1="250" y1="150" x2="288" y2="150" class="req"/>
@@ -127,88 +155,103 @@
   <text x="256" y="388" class="t-lbl">keys</text>
 
   <!-- ===== Right column: data ===== -->
-  <rect x="770" y="90" width="360" height="210" rx="12" class="b-store"/>
+  <rect x="770" y="90" width="360" height="270" rx="12" class="b-store"/>
   <text x="786" y="114" class="t-group">Storage account  stcyvav (data)</text>
   <text x="786" y="132" class="t-groupsub">Tables: one partition per user (PartitionKey = oid)</text>
 
-  <rect x="786" y="140" width="104" height="26" rx="6" class="b-chip"/><text x="838" y="157" class="t-chip">balances</text>
-  <rect x="898" y="140" width="104" height="26" rx="6" class="b-chip"/><text x="950" y="157" class="t-chip">cards</text>
-  <rect x="1010" y="140" width="104" height="26" rx="6" class="b-chip"/><text x="1062" y="157" class="t-chip">phones</text>
-  <rect x="786" y="172" width="104" height="26" rx="6" class="b-chip"/><text x="838" y="189" class="t-chip">transfers</text>
-  <rect x="898" y="172" width="104" height="26" rx="6" class="b-chip"/><text x="950" y="189" class="t-chip">devices</text>
-  <rect x="1010" y="172" width="104" height="26" rx="6" class="b-chip"/><text x="1062" y="189" class="t-chip">challenges</text>
-  <rect x="786" y="204" width="104" height="26" rx="6" class="b-chip"/><text x="838" y="221" class="t-chip">pushTokens</text>
-  <rect x="898" y="204" width="104" height="26" rx="6" class="b-chip"/><text x="950" y="221" class="t-chip">assistantUsage</text>
-  <rect x="786" y="236" width="216" height="26" rx="6" class="b-chip"/><text x="894" y="253" class="t-chip">blob: avatars/{oid}/…</text>
-  <text x="1010" y="253" class="t-groupsub" style="font-size:10px">assistantUsage: tokens</text>
-  <text x="1010" y="265" class="t-groupsub" style="font-size:10px">+ cost per answer</text>
-  <text x="786" y="288" class="t-groupsub">phones is keyed by phone number (→ its card)</text>
+  <rect x="786" y="140" width="104" height="24" rx="6" class="b-chip"/><text x="838" y="156" class="t-chip">balances</text>
+  <rect x="898" y="140" width="104" height="24" rx="6" class="b-chip"/><text x="950" y="156" class="t-chip">cards</text>
+  <rect x="1010" y="140" width="104" height="24" rx="6" class="b-chip"/><text x="1062" y="156" class="t-chip">phones</text>
+  <rect x="786" y="170" width="104" height="24" rx="6" class="b-chip"/><text x="838" y="186" class="t-chip">transfers</text>
+  <rect x="898" y="170" width="104" height="24" rx="6" class="b-chip"/><text x="950" y="186" class="t-chip">devices</text>
+  <rect x="1010" y="170" width="104" height="24" rx="6" class="b-chip"/><text x="1062" y="186" class="t-chip">challenges</text>
+  <rect x="786" y="200" width="104" height="24" rx="6" class="b-chip"/><text x="838" y="216" class="t-chip">pushtokens</text>
+  <rect x="898" y="200" width="104" height="24" rx="6" class="b-chip"/><text x="950" y="216" class="t-chip" style="font-size:9.5px">assistantusage</text>
+  <rect x="1010" y="200" width="104" height="24" rx="6" class="b-chip"/><text x="1062" y="216" class="t-chip" style="font-size:9.5px">assistantfeedback</text>
+  <rect x="786" y="230" width="104" height="24" rx="6" class="b-chipnew"/><text x="838" y="246" class="t-chip" style="font-size:9.5px">assistantlimits</text>
+  <rect x="898" y="230" width="104" height="24" rx="6" class="b-chipnew"/><text x="950" y="246" class="t-chip">stockdaily</text>
+  <rect x="1010" y="230" width="104" height="24" rx="6" class="b-chipnew"/><text x="1062" y="246" class="t-chip">stocknews</text>
+  <rect x="786" y="260" width="216" height="24" rx="6" class="b-chip"/><text x="894" y="276" class="t-chip">blob: avatars/{oid}/…</text>
+  <text x="786" y="304" class="t-groupsub">assistantusage: tokens + cost per answer, per agent</text>
+  <text x="786" y="320" class="t-groupsub">stockdaily: scores by ticker + date, ~latest and ~fx rows</text>
+  <text x="786" y="336" class="t-groupsub">stocknews: labelled headlines (30 days)</text>
+  <text x="786" y="352" class="t-groupsub">phones is keyed by phone number (→ its card)</text>
 
-  <rect x="770" y="312" width="360" height="72" rx="12" class="b-srch"/>
-  <text x="950" y="336" class="t-box">AI Search  srch-cyvault (Free)</text>
-  <text x="950" y="354" class="t-boxsub">index balances: name + description, vector, oid</text>
-  <text x="950" y="370" class="t-boxsub">semantic search · key login off</text>
+  <rect x="770" y="372" width="360" height="72" rx="12" class="b-srch"/>
+  <text x="950" y="396" class="t-box">AI Search  srch-cyvault (Free)</text>
+  <text x="950" y="414" class="t-boxsub">index balances: name + description, vector, oid</text>
+  <text x="950" y="430" class="t-boxsub">semantic search · key login off</text>
 
-  <rect x="770" y="396" width="360" height="64" rx="12" class="b-kv"/>
-  <text x="950" y="419" class="t-box">Key Vault  kv-cyvault</text>
-  <text x="950" y="436" class="t-boxsub">card-key (RSA) wraps each card's AES key</text>
-  <text x="950" y="451" class="t-boxsub">the private key never leaves the vault</text>
+  <rect x="770" y="456" width="360" height="72" rx="12" class="b-kv"/>
+  <text x="950" y="478" class="t-box">Key Vault  kv-cyvault</text>
+  <text x="950" y="495" class="t-boxsub">card-key (RSA) wraps each card's AES key, never leaves</text>
+  <text x="950" y="511" class="t-boxsub">secrets: finnhub-api-key · OpenAI key (openai provider)</text>
 
-  <rect x="770" y="472" width="360" height="68" rx="12" class="b-ai"/>
-  <text x="950" y="495" class="t-box">Foundry  ai-cyvault</text>
-  <text x="950" y="513" class="t-boxsub">gpt-5.4-mini (chat) · text-embedding-3-small (vectors)</text>
-  <text x="950" y="529" class="t-boxsub">key login off: Entra ID callers only</text>
+  <rect x="770" y="540" width="360" height="72" rx="12" class="b-ai"/>
+  <text x="950" y="562" class="t-box">Chat + embedding models</text>
+  <text x="950" y="579" class="t-boxsub">Foundry ai-cyvault (Entra only) or OpenAI API</text>
+  <text x="950" y="595" class="t-boxsub">ASSISTANT_PROVIDER per env · gpt-5.4 family · embeddings</text>
 
-  <rect x="770" y="552" width="360" height="50" rx="12" class="b-ext"/>
-  <text x="950" y="572" class="t-box">Storage account  stcyvrt (runtime)</text>
-  <text x="950" y="590" class="t-boxsub">deployment package · Functions host state</text>
+  <rect x="770" y="624" width="360" height="50" rx="12" class="b-ext"/>
+  <text x="950" y="644" class="t-box">Storage account  stcyvrt (runtime)</text>
+  <text x="950" y="662" class="t-boxsub">deployment package · Functions host state</text>
 
   <!-- Function -> right column -->
   <line x1="690" y1="240" x2="768" y2="240" class="req"/>
   <text x="729" y="222" class="t-lblc">Table/Blob</text>
   <text x="729" y="234" class="t-lblc">Contributor</text>
-  <line x1="690" y1="348" x2="768" y2="348" class="req" style="stroke:#CA8A04"/>
-  <text x="729" y="330" class="t-lblc">Index Data</text>
-  <text x="729" y="342" class="t-lblc">Contributor</text>
-  <line x1="690" y1="428" x2="768" y2="428" class="req"/>
-  <text x="729" y="410" class="t-lblc">Crypto User</text>
-  <text x="729" y="422" class="t-lblc">wrap/unwrap</text>
-  <line x1="690" y1="506" x2="768" y2="506" class="req" style="stroke:#0D9488"/>
-  <text x="729" y="488" class="t-lblc">OpenAI User</text>
-  <text x="729" y="500" class="t-lblc">call models</text>
-  <line x1="690" y1="574" x2="768" y2="574" class="req"/>
-  <text x="729" y="568" class="t-lblc">runtime</text>
+  <line x1="690" y1="408" x2="768" y2="408" class="req" style="stroke:#CA8A04"/>
+  <text x="729" y="390" class="t-lblc">Index Data</text>
+  <text x="729" y="402" class="t-lblc">Contributor</text>
+  <line x1="690" y1="492" x2="768" y2="492" class="req"/>
+  <text x="729" y="474" class="t-lblc">Crypto User</text>
+  <text x="729" y="486" class="t-lblc">Secrets User</text>
+  <line x1="690" y1="576" x2="768" y2="576" class="req" style="stroke:#0D9488"/>
+  <text x="729" y="558" class="t-lblc">OpenAI User</text>
+  <text x="729" y="570" class="t-lblc">or API key</text>
+  <line x1="690" y1="650" x2="768" y2="650" class="req"/>
+  <text x="729" y="644" class="t-lblc">runtime</text>
 
   <!-- ===== Bottom row: outside services ===== -->
-  <rect x="290" y="650" width="250" height="96" rx="12" class="b-ext"/>
-  <text x="415" y="676" class="t-box">Google Cloud · FCM</text>
-  <text x="415" y="694" class="t-boxsub">workload identity federation</text>
-  <text x="415" y="710" class="t-boxsub">(STS + IAM, no Google key stored)</text>
-  <text x="415" y="728" class="t-boxsub">→ Firebase Cloud Messaging</text>
+  <rect x="290" y="800" width="200" height="100" rx="12" class="b-ext"/>
+  <text x="390" y="826" class="t-box">Google Cloud · FCM</text>
+  <text x="390" y="844" class="t-boxsub">workload identity federation</text>
+  <text x="390" y="860" class="t-boxsub">(no Google key stored)</text>
+  <text x="390" y="876" class="t-boxsub">→ Firebase Cloud Messaging</text>
 
-  <rect x="560" y="650" width="190" height="96" rx="12" class="b-id"/>
-  <text x="655" y="676" class="t-box">Microsoft Graph</text>
-  <text x="655" y="694" class="t-boxsub">revokeSignInSessions</text>
-  <text x="655" y="712" class="t-boxsub">federated credential,</text>
-  <text x="655" y="728" class="t-boxsub">no client secret</text>
+  <rect x="505" y="800" width="165" height="100" rx="12" class="b-id"/>
+  <text x="587" y="826" class="t-box">Microsoft Graph</text>
+  <text x="587" y="844" class="t-boxsub">revokeSignInSessions</text>
+  <text x="587" y="860" class="t-boxsub">federated credential,</text>
+  <text x="587" y="876" class="t-boxsub">no client secret</text>
 
-  <rect x="770" y="650" width="360" height="96" rx="12" class="b-mon"/>
-  <text x="950" y="680" class="t-box">Application Insights</text>
-  <text x="950" y="698" class="t-boxsub">+ Log Analytics workspace</text>
-  <text x="950" y="716" class="t-boxsub">logs, requests, failures</text>
+  <rect x="685" y="800" width="200" height="100" rx="12" class="b-mkt"/>
+  <text x="785" y="826" class="t-box">Market data</text>
+  <text x="785" y="844" class="t-boxsub">Finnhub: quotes, metrics,</text>
+  <text x="785" y="860" class="t-boxsub">company news (key in vault)</text>
+  <text x="785" y="876" class="t-boxsub">ECB daily FX rates (no key)</text>
 
-  <line x1="415" y1="580" x2="415" y2="648" class="req"/>
-  <text x="423" y="620" class="t-lbl">send push</text>
-  <line x1="600" y1="580" x2="620" y2="648" class="req"/>
-  <text x="618" y="620" class="t-lbl">sign out</text>
-  <path d="M680,580 L680,626 L950,626 L950,648" class="req"/>
-  <text x="820" y="620" class="t-lbl">telemetry</text>
+  <rect x="900" y="800" width="230" height="100" rx="12" class="b-mon"/>
+  <text x="1015" y="826" class="t-box">Application Insights</text>
+  <text x="1015" y="844" class="t-boxsub">+ Log Analytics workspace</text>
+  <text x="1015" y="860" class="t-boxsub">requests, failures, agent + tool calls</text>
+  <text x="1015" y="876" class="t-boxsub">tokens + cost per agent · workbook</text>
+
+  <line x1="390" y1="760" x2="390" y2="798" class="req"/>
+  <text x="398" y="784" class="t-lbl">send push</text>
+  <line x1="587" y1="760" x2="587" y2="798" class="req"/>
+  <text x="595" y="784" class="t-lbl">sign out</text>
+  <path d="M660,760 L660,780 L760,780 L760,798" class="req" style="stroke:#EA580C"/>
+  <text x="694" y="774" class="t-lbl">nightly fetch</text>
+  <path d="M690,740 L1015,740 L1015,798" class="req"/>
+  <text x="880" y="734" class="t-lbl">telemetry</text>
 
   <!-- push to phone -->
-  <path d="M290,700 L14,700 L14,160 L28,160" class="push"/>
-  <text x="40" y="692" class="t-blue">push notification to the phone</text>
+  <path d="M290,850 L14,850 L14,165 L28,165" class="push"/>
+  <text x="40" y="842" class="t-blue">push notification to the phone</text>
 
   <!-- Legend -->
-  <text x="30" y="780" class="t-note">• Each request: the app sends its Entra token → Auth reads the user's oid → the module reads/writes only that user's partition.</text>
-  <text x="30" y="802" class="t-note">• The Function reaches Storage, Key Vault, Foundry, AI Search, Graph and Google with its own Managed Identity; access is granted by Azure role assignments in resources.bicep.</text>
+  <text x="30" y="934" class="t-note">• Each request: the app sends its Entra token → Auth reads the user's oid → the module reads/writes only that user's partition.</text>
+  <text x="30" y="956" class="t-note">• Assistant: limits are checked before any model call; the team lead asks the sub-agents in-process and in parallel; the user comes from the token, never the model.</text>
+  <text x="30" y="978" class="t-note">• The Function reaches Azure services with its Managed Identity (roles in resources.bicep); Finnhub and OpenAI keys come from Key Vault references.</text>
 </svg>

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 770" width="1100" height="770" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 804" width="1100" height="804" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
   <title>CI flow of the assistant evaluation: GitHub Actions runs the C# runner and the Python scorer against Foundry</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
@@ -13,6 +13,7 @@
       .exact { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 2; }
       .judge { fill: #e3f2fd; stroke: #1565c0; stroke-width: 2; }
       .gate { fill: #fff8e1; stroke: #f9a825; stroke-width: 2; }
+      .runner { fill: #f6f8fa; stroke: #24292f; stroke-width: 2; stroke-dasharray: 8 6; }
       .foundry { fill: #f5f9ff; stroke: #1565c0; stroke-width: 2; stroke-dasharray: 8 6; }
       .fbox { fill: #ffffff; stroke: #1565c0; stroke-width: 1.5; }
       .out { fill: #fafafa; stroke: #757575; stroke-width: 1.5; }
@@ -30,7 +31,7 @@
     </style>
   </defs>
 
-  <rect width="1100" height="770" fill="#ffffff"/>
+  <rect width="1100" height="804" fill="#ffffff"/>
   <text x="550" y="36" text-anchor="middle" font-size="24" font-weight="700" fill="#212121">CI: how the assistant is evaluated</text>
   <text x="550" y="60" text-anchor="middle" class="s">GitHub Actions workflow assistant-evals · the runner asks the assistant, the scorer asks Foundry to grade</text>
 
@@ -38,7 +39,13 @@
   <rect class="ci" x="50" y="80" width="570" height="62" rx="12"/>
   <text class="h" x="70" y="105">Trigger</text>
   <text class="t" x="70" y="127">Manual run only: Actions → Assistant evals → Run workflow (not part of CI)</text>
-  <path d="M335 142 L335 160" class="line"/>
+  <path d="M335 142 L335 194" class="line"/>
+
+  <g transform="translate(0,34)">
+  <!-- GitHub runner: everything on the left runs on this one machine -->
+  <rect class="runner" x="30" y="126" width="610" height="462" rx="14"/>
+  <text class="h" x="50" y="150">GitHub-hosted runner (ubuntu-latest)</text>
+  <text class="s" x="620" y="150" text-anchor="end">all of our code runs here, steps 1 to 5</text>
 
   <!-- 1 Set up -->
   <rect class="step" x="50" y="162" width="570" height="62" rx="12"/>
@@ -80,6 +87,7 @@
   <rect class="foundry" x="680" y="244" width="370" height="330" rx="14"/>
   <text class="h" x="700" y="270">Microsoft Foundry</text>
   <text class="s" x="700" y="289">debug environment only · same OIDC identity</text>
+  <text class="s" x="700" y="306">models and grading only: runs none of our code</text>
 
   <rect class="fbox" x="700" y="336" width="330" height="56" rx="10"/>
   <text class="hf" x="716" y="358">gpt-5.4-mini deployment</text>
@@ -99,12 +107,12 @@
 
   <!-- calls to Foundry -->
   <path d="M622 364 L698 364" class="call"/>
-  <text class="lb" x="632" y="356">asks</text>
+  <text class="lb" x="648" y="356">asks</text>
   <path d="M622 440 L698 428" class="call"/>
   <path d="M622 462 L698 484" class="call"/>
-  <text class="lb" x="634" y="445">grade</text>
+  <text class="lb" x="646" y="445">grade</text>
   <path d="M622 482 L698 538" class="send"/>
-  <text class="lb" x="626" y="516">upload</text>
+  <text class="lb" x="646" y="516">upload</text>
 
   <!-- Outputs -->
   <path d="M250 574 L167 618" class="line"/>
@@ -135,4 +143,5 @@
   <!-- Note -->
   <text class="s" x="50" y="728">Until Foundry is approved: steps 3 and 4 use an OPENAI_API_KEY secret for the assistant's model and the judge;</text>
   <text class="s" x="50" y="746">the safety evaluators and the portal upload wait for Foundry. GitHub Models was retired on 30 July 2026.</text>
+  </g>
 </svg>
