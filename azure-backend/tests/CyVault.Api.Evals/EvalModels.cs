@@ -15,8 +15,11 @@ namespace CyVault.Api.Evals;
 /// <item>Otherwise OPENAI_API_KEY: OpenAI directly; models EVAL_CHAT_MODEL and EVAL_EMBEDDING_MODEL.</item>
 /// </list>
 /// The defaults are the production models. The embedding model must be the one the app indexes with.
+/// EVAL_PROMPT_VERSION picks the prompt version (a name in AssistantPrompts.All, such as v4); empty or
+/// absent means the one the app would use for the chat model (its override, else the default).
 /// </summary>
-public sealed record EvalModels(string Provider, string ChatModel, ChatClient Chat, EmbeddingClient Embeddings)
+public sealed record EvalModels(
+    string Provider, string ChatModel, ChatClient Chat, EmbeddingClient Embeddings, string? PromptVersion)
 {
     private const string DefaultChat = "gpt-5.4-mini";
     private const string DefaultEmbedding = "text-embedding-3-small";
@@ -40,7 +43,8 @@ public sealed record EvalModels(string Provider, string ChatModel, ChatClient Ch
             var chat = Env("EVAL_CHAT_DEPLOYMENT") ?? DefaultChat;
             return new EvalModels(
                 "foundry", chat, foundry.GetChatClient(chat),
-                foundry.GetEmbeddingClient(Env("EVAL_EMBEDDING_DEPLOYMENT") ?? DefaultEmbedding));
+                foundry.GetEmbeddingClient(Env("EVAL_EMBEDDING_DEPLOYMENT") ?? DefaultEmbedding),
+                Env("EVAL_PROMPT_VERSION"));
         }
 
         if (Env("OPENAI_API_KEY") is { Length: > 0 } key)
@@ -49,14 +53,15 @@ public sealed record EvalModels(string Provider, string ChatModel, ChatClient Ch
             var chat = Env("EVAL_CHAT_MODEL") ?? DefaultChat;
             return new EvalModels(
                 "openai", chat, openAi.GetChatClient(chat),
-                openAi.GetEmbeddingClient(Env("EVAL_EMBEDDING_MODEL") ?? DefaultEmbedding));
+                openAi.GetEmbeddingClient(Env("EVAL_EMBEDDING_MODEL") ?? DefaultEmbedding),
+                Env("EVAL_PROMPT_VERSION"));
         }
 
         return null;
     }
 
     private static string? Env(string name) =>
-        Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
+        Environment.GetEnvironmentVariable(name) is { } value && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 }
 
 /// <summary>A theory that's skipped, not failed, when no model is configured.</summary>

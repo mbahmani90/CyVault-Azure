@@ -63,10 +63,10 @@ builder.Services.AddSingleton(sp => new TextEmbeddings(
     sp.GetRequiredService<ILogger<TextEmbeddings>>()));
 builder.Services.AddSingleton(sp => new AssistantTools(
     sp.GetRequiredService<AiSearchBalanceIndex>(), sp.GetRequiredService<IBalanceRepository>()));
+var chatModel = Deployment(builder.Configuration.GetSection("Assistant"), "Deployment");
 builder.Services.AddSingleton(sp => new AssistantChat(
-    Deployment(builder.Configuration.GetSection("Assistant"), "Deployment") is { } chatModel
-        ? models?.GetChatClient(chatModel)
-        : null,
+    chatModel is null ? null : models?.GetChatClient(chatModel),
+    chatModel,
     sp.GetRequiredService<AssistantTools>(),
     TimeProvider.System,
     sp.GetRequiredService<ILogger<AssistantChat>>()));

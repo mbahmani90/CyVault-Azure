@@ -310,11 +310,19 @@ its own prices; with provisioned throughput the cost per answer is only an estim
 gave it, so feedback can be compared per version. Diagram:
 [assistant-feedback-flow.svg](assistant-feedback-flow.svg).
 
-- **Prompt version:** `AssistantChat.PromptVersion` (`v1`) covers what we write for the model: the
-  instructions and the tool definitions. User questions aren't versioned. Bump it whenever either
-  changes: a test pins `PromptFingerprint()` (a SHA-256 of both) next to the version and fails
-  until you update the two together.
-- `PostAssistant` saves `PromptVersion` in the `assistantusage` row and returns that row's
+- **Prompt versions:** `AssistantPrompts` (`Assistant/AssistantPrompts.cs`) holds every version by
+  name (`All`; only `v4` today), each with what we write for the model: the instructions and the tool
+  definitions. User questions aren't versioned. A released version is never edited: a new prompt is a
+  new entry, and a test pins each version's `Fingerprint()` (a SHA-256 of both), so an in-place edit
+  fails it.
+- **Which version a model gets:** `AssistantPrompts.Resolve(model, requestedVersion)`: the requested
+  version if given (unknown name → `ArgumentException`), else `Overrides[model]` (model or deployment
+  name, as in `Assistant:Deployment`; empty for now), else `Default` (`v4`). Both live in code in
+  `AssistantPrompts.cs`, so a change goes through review and the fingerprint test. `AssistantChat`
+  resolves once at start-up and returns the version with each reply.
+- **Evals:** `EVAL_PROMPT_VERSION` names a version to run; empty means the one the app would use for
+  the chat model. Each result line has `promptVersion` next to `model`.
+- `PostAssistant` saves the reply's `PromptVersion` in the `assistantusage` row and returns that row's
   `RowKey` as `answerId` (null if the row couldn't be saved; then the answer can't be rated).
 - **`POST /api/me/assistant/feedback`** `{ answerId, rating: "up" | "down", sharedChat? }`, with a
   `Balance.ReadWrite` token. `404` when the answer isn't the caller's. `sharedChat`

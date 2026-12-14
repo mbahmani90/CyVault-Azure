@@ -60,13 +60,57 @@ public sealed class AssistantUsageTests
     }
 
     [Fact]
-    public void The_prompt_version_changes_with_the_prompt()
+    public void Every_prompt_version_keeps_its_fingerprint()
     {
-        // Changed the instructions or a tool definition? Bump AssistantChat.PromptVersion, then put
-        // the new version and fingerprint here.
+        // Changed the instructions or a tool definition? Never edit a released version: add a new
+        // one to AssistantPrompts.All and put its name and fingerprint here.
+        var expected = new Dictionary<string, string>
+        {
+            ["v4"] = "34b5a811c40a1dc99c84ba8fe63cd8d4838216631f6cd0f59e48633592cefe18",
+        };
+
         Assert.Equal(
-            ("v4", "34b5a811c40a1dc99c84ba8fe63cd8d4838216631f6cd0f59e48633592cefe18"),
-            (AssistantChat.PromptVersion, AssistantChat.PromptFingerprint()));
+            expected.OrderBy(e => e.Key),
+            AssistantPrompts.All.ToDictionary(e => e.Key, e => e.Value.Fingerprint()).OrderBy(e => e.Key));
+    }
+
+    [Fact]
+    public void Each_version_name_matches_its_key_and_the_default_and_overrides_are_registered()
+    {
+        Assert.All(AssistantPrompts.All, e => Assert.Equal(e.Key, e.Value.Version));
+        Assert.Contains(AssistantPrompts.Default, AssistantPrompts.All.Keys);
+        Assert.All(AssistantPrompts.Overrides.Values, version => Assert.Contains(version, AssistantPrompts.All.Keys));
+    }
+
+    [Fact]
+    public void A_requested_version_wins_else_the_default()
+    {
+        Assert.Equal(AssistantPrompts.Default, AssistantPrompts.Resolve("gpt-5.4-mini").Version);
+        Assert.Equal(AssistantPrompts.Default, AssistantPrompts.Resolve(null, "  ").Version);
+        Assert.Equal("v4", AssistantPrompts.Resolve("any-model", "v4").Version);
+    }
+
+    [Fact]
+    public void An_unknown_version_is_a_clear_error()
+    {
+        var error = Assert.Throws<ArgumentException>(() => AssistantPrompts.Resolve("gpt-5.4-mini", "v999"));
+        Assert.Contains("v999", error.Message);
+        Assert.Contains("v4", error.Message);
+    }
+
+    [Fact]
+    public void The_chat_uses_and_reports_the_resolved_version()
+    {
+        var chat = new AssistantChat(null, "gpt-5.4-mini", new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance);
+
+        Assert.Equal(AssistantPrompts.Default, chat.PromptVersion);
+        Assert.Same(AssistantPrompts.All[AssistantPrompts.Default], chat.Prompt);
+    }
+
+    private sealed class NoTools : IAssistantToolRunner
+    {
+        public Task<string> RunAsync(string oid, OpenAI.Chat.ChatToolCall call, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }
 

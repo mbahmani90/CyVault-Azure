@@ -20,7 +20,7 @@ public sealed class AssistantUsageEntity : ITableEntity
     /// <summary>The model the API said it ran, such as "gpt-5.4-mini-2026-03-17".</summary>
     public string Model { get; set; } = "";
 
-    /// <summary>The <see cref="AssistantChat.PromptVersion"/> that answered, such as "v1".</summary>
+    /// <summary>The prompt version (<see cref="AssistantPrompts"/>) that answered, such as "v4".</summary>
     public string PromptVersion { get; set; } = "";
 
     public int ModelCalls { get; set; }

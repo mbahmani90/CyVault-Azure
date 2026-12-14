@@ -75,14 +75,14 @@ public sealed class AssistantFunctions(
             var reply = await chat.AskAsync(caller.ObjectId!, question, turns, cancellationToken);
             var cost = pricing.CostOf(reply.Usage);
             var answerId = await usageLog.SaveAsync(
-                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, AssistantChat.PromptVersion, cost, pricing.Currency,
+                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, reply.PromptVersion, cost, pricing.Currency,
                 cancellationToken);
             // One line per answer with every number as its own field: the assistant workbook in
             // Application Insights charts these (infra/workbooks/assistant.workbook.json).
             logger.LogInformation(
                 "Assistant usage for {ObjectId}: {Model}, prompt {PromptVersion}, {ModelCalls} model calls, " +
                 "{InputTokens} input ({CachedInputTokens} cached) and {OutputTokens} output tokens, cost {Cost} {Currency}",
-                caller.ObjectId, reply.Usage.Model, AssistantChat.PromptVersion, reply.Usage.ModelCalls, reply.Usage.InputTokens,
+                caller.ObjectId, reply.Usage.Model, reply.PromptVersion, reply.Usage.ModelCalls, reply.Usage.InputTokens,
                 reply.Usage.CachedInputTokens, reply.Usage.OutputTokens, cost, pricing.Currency);
             return new OkObjectResult(new AssistantResponse(
                 reply.Answer, answerId, AssistantUsageMapper.ToResponse(reply.Usage, cost, pricing.Currency)));
