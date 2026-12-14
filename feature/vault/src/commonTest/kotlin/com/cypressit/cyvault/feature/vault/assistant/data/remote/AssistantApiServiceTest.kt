@@ -3,7 +3,10 @@ package com.cypressit.cyvault.feature.vault.assistant.data.remote
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantFeedbackRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.SharedChatDto
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBudgetExceededException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantDuplicateRequestException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.fake.FakeAuthClient
 import com.cypressit.cyvault.feature.vault.home.data.remote.CyVaultApiConfig
@@ -28,6 +31,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.seconds
 
 class AssistantApiServiceTest {
 
@@ -80,6 +85,71 @@ class AssistantApiServiceTest {
     fun ask_gatewayTimeout_throwsTimeout() = runTest {
         assertFailsWith<AssistantTimeoutException> {
             api { respond("", HttpStatusCode.GatewayTimeout) }.ask(AssistantRequestDto("Fruit?"))
+        }
+    }
+
+    @Test
+    fun ask_sendsTheRequestId() = runTest {
+        api {
+            respond(
+                """{"answer":"12.50 EUR"}""",
+                HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }.ask(AssistantRequestDto("Fruit?", requestId = "0f8fad5b-d9cb-469f-a165-70867728950e"))
+
+        val body = Json.parseToJsonElement((requests.single().body as TextContent).text).jsonObject
+        assertEquals("0f8fad5b-d9cb-469f-a165-70867728950e", body.getValue("requestId").jsonPrimitive.content)
+    }
+
+    private fun tooManyRequests(body: String, retryAfter: String?) = api {
+        val headers = buildList {
+            add(HttpHeaders.ContentType to listOf("application/json"))
+            retryAfter?.let { add(HttpHeaders.RetryAfter to listOf(it)) }
+        }
+        respond(body, HttpStatusCode.TooManyRequests, headersOf(*headers.toTypedArray()))
+    }
+
+    @Test
+    fun ask_tooManyRequests_rateLimited_throwsRateLimitedWithRetryAfter() = runTest {
+        val error = assertFailsWith<AssistantRateLimitedException> {
+            tooManyRequests("""{"error":"rate_limited","message":"Slow down."}""", "30")
+                .ask(AssistantRequestDto("Fruit?"))
+        }
+        assertEquals(30.seconds, error.retryAfter)
+    }
+
+    @Test
+    fun ask_tooManyRequests_budgetExceeded_throwsBudgetExceededWithRetryAfter() = runTest {
+        val error = assertFailsWith<AssistantBudgetExceededException> {
+            tooManyRequests("""{"error":"budget_exceeded","message":"Used up."}""", "7200")
+                .ask(AssistantRequestDto("Fruit?"))
+        }
+        assertEquals(7200.seconds, error.retryAfter)
+    }
+
+    @Test
+    fun ask_tooManyRequests_unknownBodyAndNoRetryAfter_throwsRateLimitedWithoutWait() = runTest {
+        val error = assertFailsWith<AssistantRateLimitedException> {
+            tooManyRequests("not json", retryAfter = null).ask(AssistantRequestDto("Fruit?"))
+        }
+        assertNull(error.retryAfter)
+    }
+
+    @Test
+    fun ask_tooManyRequests_invalidRetryAfter_isNull() = runTest {
+        val error = assertFailsWith<AssistantBudgetExceededException> {
+            tooManyRequests("""{"error":"budget_exceeded"}""", "tomorrow").ask(AssistantRequestDto("Fruit?"))
+        }
+        assertNull(error.retryAfter)
+    }
+
+    @Test
+    fun ask_conflict_throwsDuplicateRequest() = runTest {
+        assertFailsWith<AssistantDuplicateRequestException> {
+            api {
+                respond("""{"error":"duplicate_request"}""", HttpStatusCode.Conflict)
+            }.ask(AssistantRequestDto("Fruit?"))
         }
     }
 

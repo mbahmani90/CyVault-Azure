@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="720" viewBox="0 0 760 720" font-family="Segoe UI, Arial, sans-serif">
+  <title>CyVault stock agent: its tool loop</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="760" height="720" fill="#FFFFFF"/>
+
+  <!-- Question from the team lead -->
+  <rect x="130" y="20" width="260" height="56" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+  <text x="260" y="43" text-anchor="middle" font-size="14" font-weight="600" fill="#3C3489">Question from the team lead</text>
+  <text x="260" y="63" text-anchor="middle" font-size="12" fill="#534AB7">ask_stock_agent(question)</text>
+  <line x1="260" y1="76" x2="260" y2="108" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- Build the request -->
+  <rect x="130" y="110" width="260" height="56" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.75"/>
+  <text x="260" y="133" text-anchor="middle" font-size="14" font-weight="600" fill="#633806">Build the request</text>
+  <text x="260" y="153" text-anchor="middle" font-size="12" fill="#854F0B">Stock prompt, the question, 3 tools</text>
+  <line x1="260" y1="166" x2="260" y2="198" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- Stock model -->
+  <rect x="130" y="200" width="260" height="56" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+  <text x="260" y="223" text-anchor="middle" font-size="14" font-weight="600" fill="#3C3489">Stock model (Foundry)</text>
+  <text x="260" y="243" text-anchor="middle" font-size="12" fill="#534AB7">Its own model, for example a small one</text>
+  <line x1="260" y1="256" x2="260" y2="293" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <!-- Decision -->
+  <polygon points="260,295 360,330 260,365 160,330" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+  <text x="260" y="335" text-anchor="middle" font-size="13" font-weight="600" fill="#2C2C2A">Asks for a tool?</text>
+
+  <!-- yes: run the tool -->
+  <line x1="360" y1="330" x2="458" y2="330" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="400" y="322" text-anchor="middle" font-size="11" fill="#5F5E5A">yes</text>
+  <rect x="460" y="302" width="260" height="56" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.75"/>
+  <text x="590" y="325" text-anchor="middle" font-size="14" font-weight="600" fill="#633806">Run the tool in the Function</text>
+  <text x="590" y="345" text-anchor="middle" font-size="11" fill="#854F0B">get_top_stocks, get_stock or get_stock_news</text>
+
+  <!-- Loop back -->
+  <path d="M590 302 V228 H392" fill="none" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="598" y="268" font-size="11" fill="#5F5E5A">result added to the messages,</text>
+  <text x="598" y="284" font-size="11" fill="#5F5E5A">next round</text>
+
+  <!-- Data -->
+  <line x1="590" y1="358" x2="590" y2="408" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="598" y="388" font-size="11" fill="#5F5E5A">reads</text>
+  <rect x="460" y="410" width="260" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.75"/>
+  <text x="590" y="433" text-anchor="middle" font-size="14" font-weight="600" fill="#0C447C">Stock scores (Table Storage)</text>
+  <text x="590" y="453" text-anchor="middle" font-size="12" fill="#185FA5">Price, P/E, metrics, news, score</text>
+
+  <line x1="590" y1="500" x2="590" y2="468" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="598" y="488" font-size="11" fill="#5F5E5A">writes</text>
+  <rect x="460" y="500" width="260" height="56" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.75"/>
+  <text x="590" y="523" text-anchor="middle" font-size="14" font-weight="600" fill="#633806">Nightly scoring Function</text>
+  <text x="590" y="543" text-anchor="middle" font-size="12" fill="#854F0B">Finnhub data, scored, then saved</text>
+
+  <!-- no: answer -->
+  <line x1="260" y1="365" x2="260" y2="408" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+  <text x="268" y="392" font-size="11" fill="#5F5E5A">no</text>
+  <rect x="130" y="410" width="260" height="56" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.75"/>
+  <text x="260" y="433" text-anchor="middle" font-size="14" font-weight="600" fill="#633806">Answer</text>
+  <text x="260" y="453" text-anchor="middle" font-size="12" fill="#854F0B">Ranked by criteria, not investment advice</text>
+  <line x1="260" y1="466" x2="260" y2="498" stroke="#5F5E5A" stroke-width="1" marker-end="url(#arrow)"/>
+
+  <rect x="130" y="500" width="260" height="56" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+  <text x="260" y="523" text-anchor="middle" font-size="14" font-weight="600" fill="#3C3489">Back to the team lead</text>
+  <text x="260" y="543" text-anchor="middle" font-size="12" fill="#534AB7">As the ask_stock_agent result</text>
+
+  <!-- Notes -->
+  <rect x="20" y="586" width="720" height="114" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+  <text x="36" y="610" font-size="13" font-weight="600" fill="#2C2C2A">Same loop code as the assistant today (AssistantChat)</text>
+  <text x="36" y="632" font-size="12" fill="#5F5E5A">Up to 5 model calls. On the 5th, tools are turned off and the model must answer with what it has.</text>
+  <text x="36" y="652" font-size="12" fill="#5F5E5A">Only the config changes: the stock prompt, the stock model, the 3 stock tools and its own eval set.</text>
+  <text x="36" y="672" font-size="12" fill="#5F5E5A">A typical stock question takes 2 model calls here (one tool call, then the answer).</text>
+  <text x="36" y="692" font-size="12" fill="#5F5E5A">Tokens are logged per agent, so the stock agent's cost shows up on its own.</text>
+</svg>

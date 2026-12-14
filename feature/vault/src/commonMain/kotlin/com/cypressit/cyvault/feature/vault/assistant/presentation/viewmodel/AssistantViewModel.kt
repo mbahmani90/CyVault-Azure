@@ -7,7 +7,9 @@ import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantQuestion
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBudgetExceededException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * The assistant tab: the user asks about their money and the answers appear as a conversation.
@@ -143,15 +146,26 @@ class AssistantViewModel(
                             isAsking = false,
                         )
                     }
-                    val reason = when (error) {
-                        is AssistantBusyException -> AssistantError.Busy
-                        is AssistantTimeoutException -> AssistantError.TimedOut
-                        else -> AssistantError.Failed
-                    }
-                    _effect.send(AssistantEffect.AskFailed(reason))
+                    // Never retried here: the user sends it again when they want to.
+                    _effect.send(AssistantEffect.AskFailed(error.toAssistantError()))
                 }
         }
     }
+}
+
+/**
+ * What the user is told about a failed question. A rate limit with a wait over a minute is the daily
+ * question limit; a duplicate request (it shouldn't happen) is a plain failure.
+ */
+private fun Throwable.toAssistantError(): AssistantError = when (this) {
+    is AssistantBusyException -> AssistantError.Busy
+    is AssistantTimeoutException -> AssistantError.TimedOut
+    is AssistantRateLimitedException -> {
+        val wait = retryAfter
+        if (wait != null && wait > 1.minutes) AssistantError.DailyQuestionLimit else AssistantError.RateLimited
+    }
+    is AssistantBudgetExceededException -> AssistantError.BudgetExceeded
+    else -> AssistantError.Failed
 }
 
 /** An answer's id, and the chat that led to it: the history sent with its question, the question and the answer. */

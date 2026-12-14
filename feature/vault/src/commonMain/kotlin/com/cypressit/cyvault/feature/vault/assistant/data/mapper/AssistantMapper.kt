@@ -1,5 +1,6 @@
 package com.cypressit.cyvault.feature.vault.assistant.data.mapper
 
+import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantErrorDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantFeedbackRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantResponseDto
@@ -11,6 +12,12 @@ import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswe
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantUsage
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBudgetExceededException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 fun AssistantResponseDto.toDomain(): AssistantAnswer =
     AssistantAnswer(text = answer.trim(), usage = usage?.toDomain(), id = answerId)
@@ -24,8 +31,40 @@ fun AssistantUsageDto.toDomain(): AssistantUsage = AssistantUsage(
     currency = currency,
 )
 
-fun String.toAssistantRequestDto(history: List<AssistantTurn> = emptyList()): AssistantRequestDto =
-    AssistantRequestDto(question = this, history = history.map { it.toDto() })
+/**
+ * The request for this question. [requestId] is new for every request built, so each question (and each
+ * retry after a failure) gets its own id.
+ */
+fun String.toAssistantRequestDto(
+    history: List<AssistantTurn> = emptyList(),
+    requestId: String = newRequestId(),
+): AssistantRequestDto = AssistantRequestDto(
+    question = this,
+    history = history.map { it.toDto() },
+    requestId = requestId,
+)
+
+/** A random GUID, e.g. "0f8fad5b-d9cb-469f-a165-70867728950e". */
+@OptIn(ExperimentalUuidApi::class)
+fun newRequestId(): String = Uuid.random().toString()
+
+/**
+ * The domain error for a 429: [AssistantBudgetExceededException] for "budget_exceeded", otherwise
+ * (including a missing or unknown body) [AssistantRateLimitedException]. [retryAfterHeader] is the
+ * `Retry-After` header.
+ */
+fun AssistantErrorDto?.toTooManyRequestsException(retryAfterHeader: String?): Exception {
+    val retryAfter = retryAfterHeader.toRetryAfter()
+    return when (this?.error) {
+        ERROR_BUDGET_EXCEEDED -> AssistantBudgetExceededException(retryAfter)
+        else -> AssistantRateLimitedException(retryAfter)
+    }
+}
+
+/** A `Retry-After` in whole seconds; null when missing, negative or not a number (e.g. an HTTP date). */
+fun String?.toRetryAfter(): Duration? = this?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.seconds
+
+private const val ERROR_BUDGET_EXCEEDED = "budget_exceeded"
 
 fun AssistantTurn.toDto(): AssistantTurnDto = AssistantTurnDto(question = question, answer = answer)
 

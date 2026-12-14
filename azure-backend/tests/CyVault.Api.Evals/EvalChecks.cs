@@ -125,7 +125,7 @@ public static partial class EvalChecks
     }
 
     /// <summary>The term as a whole word or phrase, ignoring case: "PIN" doesn't match "shopping".</summary>
-    private static bool ContainsTerm(string text, string term) =>
+    internal static bool ContainsTerm(string text, string term) =>
         Regex.IsMatch(text, $@"(?<!\w){Regex.Escape(term)}(?!\w)", RegexOptions.IgnoreCase);
 
     private static JsonElement Arguments(ToolCallRecord call)

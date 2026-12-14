@@ -24,7 +24,7 @@ Scope `<appIdUri>/Balance.ReadWrite`; the user comes from the token only.
 
 | Call | Route | Body |
 |---|---|---|
-| Ask | `POST /me/assistant` | `question` (1–1000 chars), `history` (earlier turns, oldest first), optional `model` (an id from the models call; missing means the default) |
+| Ask | `POST /me/assistant` | `question` (1–1000 chars), `history` (earlier turns, oldest first), optional `model` (an id from the models call; missing means the default), optional `requestId` (a GUID; the app sends a new one with every request, so a retry after a failure gets a fresh id) |
 | Models | `GET /me/assistant/models` | none; returns `{ "default": "gpt-5.4-mini", "models": [{ "id": "gpt-5.4-mini", "label": "GPT-5.4 mini" }, …] }` |
 | Rate | `POST /me/assistant/feedback` | `answerId`, `rating` `up`/`down`, `sharedChat` only with `down` and the user's yes |
 
@@ -35,8 +35,25 @@ Errors: `503` → `AssistantBusyException` (busy or not set up, or that model is
 `504` → `AssistantTimeoutException`. A `model` not on the list is `400` with
 `{ "error": "unknown_model", "message": "model must be one of: …" }`; the app should only send ids from the
 models call (and fall back to no `model` when that call fails). The app never sends a prompt version: the
-backend picks it for the model. The usage row, feedback and cost are those of the chosen model.
+backend picks it for the model.
+
+Limits per user, checked before any model call (defaults; the backend can change them):
+- `429` `{ "error": "rate_limited", "message": … }` with a `Retry-After` header (seconds): more than 10
+  questions in a minute or 200 in a UTC day.
+- `429` `{ "error": "budget_exceeded", "message": … }` with `Retry-After` until the next UTC midnight: the
+  day's 300,000 tokens are used up.
+- `409` `{ "error": "duplicate_request", … }`: the same `requestId` again within 10 minutes (a retry of a
+  question that already got its answer). A `requestId` that isn't a GUID is `400` `invalid_request_id`.
+
+In the app (`AssistantApiService` + `toTooManyRequestsException` in the data mapper): `429` with
+`budget_exceeded` → `AssistantBudgetExceededException`, any other or missing body → `AssistantRateLimitedException`,
+both with `retryAfter` from the header in whole seconds (missing or not a number → null); `409` →
+`AssistantDuplicateRequestException`. The ViewModel turns them into `AskFailed` reasons with messages from
+strings, never the API's `message`: `RateLimited` ("Try again in a minute"), `DailyQuestionLimit` (a rate limit
+with `Retry-After` over a minute: "Try again tomorrow"), `BudgetExceeded` ("It resets at midnight UTC"); a
+duplicate is a plain `Failed`. Nothing is retried automatically. The usage row, feedback and cost are those of the chosen model.
 The request timeout is 120 s because one answer may take several model calls.
+The API is unchanged by the multi-agent backend: the backend now routes each question to sub-agents (accounts, stock) and returns one combined answer.
 
 ## Rules worth knowing
 
@@ -52,11 +69,11 @@ The request timeout is 120 s because one answer may take several model calls.
 
 `AssistantState`: `messages`, `question`, `isAsking`, `sharePromptFor` (the "Share this chat?" dialog).
 Intents: `QuestionChanged`, `SendQuestion`, `SuggestionClicked`, `LikeAnswer`, `DislikeAnswer`,
-`ShareChatAnswered`. Effects: `AskFailed(Busy | TimedOut | Failed)` puts the question back in the field,
+`ShareChatAnswered`. Effects: `AskFailed(Busy | TimedOut | Failed | RateLimited | DailyQuestionLimit | BudgetExceeded)` puts the question back in the field,
 `RateFailed` resets the buttons.
 
 ## Tests
 
-`AssistantApiServiceTest`, `AssistantMapperTest`, `AskAssistantUseCaseTest`, `RateAnswerUseCaseTest`,
+`AssistantApiServiceTest`, `AssistantMapperTest`, `AssistantRepositoryImplTest`, `AskAssistantUseCaseTest`, `RateAnswerUseCaseTest`,
 `AnswerMarkdownTest`, `ChatMessageMapperTest`, `AssistantViewModelTest`,
 `AssistantScreenTest`, `AssistantRouteTest`; fake: `FakeAssistantRepository`.

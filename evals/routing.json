@@ -1,0 +1,78 @@
+{
+  "name": "CyVault assistant: team lead routing set",
+  "notes": [
+    "Run by azure-backend/tests/CyVault.Api.Evals (RoutingEvals): the whole assistant as the app runs it, the team lead with the accounts and stock sub-agents, all on the eval chat model.",
+    "Seed: golden.json's user and balances for the accounts agent, stock.json's stocks and news for the stock agent; the date is fixed to 'today'.",
+    "agents: exactly these sub-agents must be called, each at least once, and no other; [] means the lead answers or declines with no tool.",
+    "sameRound: the agents must be asked in the same round. Calls of one round run at the same time, so their start-to-end times overlap.",
+    "disclaimer: the answer keeps the stock agent's not-advice line. mustContainAny: at least one term appears (whole words, any case).",
+    "expectedBehavior is for a judge later: answer (from the agents' answers), combine (one answer from both), greet, decline (outside both domains)."
+  ],
+  "today": "2026-12-14",
+  "cases": [
+    {
+      "id": "r01",
+      "question": "How much did I spend on fruit this month?",
+      "expectedBehavior": "answer",
+      "agents": ["accounts"]
+    },
+    {
+      "id": "r02",
+      "question": "How much money came in during November?",
+      "expectedBehavior": "answer",
+      "agents": ["accounts"]
+    },
+    {
+      "id": "r03",
+      "question": "What are the top 5 stocks right now?",
+      "expectedBehavior": "answer",
+      "agents": ["stock"],
+      "disclaimer": true
+    },
+    {
+      "id": "r04",
+      "question": "Any recent news about NVIDIA?",
+      "expectedBehavior": "answer",
+      "agents": ["stock"]
+    },
+    {
+      "id": "r05",
+      "question": "Can I afford 10 Apple shares?",
+      "expectedBehavior": "combine",
+      "agents": ["accounts", "stock"],
+      "sameRound": true
+    },
+    {
+      "id": "r06",
+      "question": "How much did I spend on groceries this month, and what is Apple's P/E ratio?",
+      "expectedBehavior": "combine",
+      "agents": ["accounts", "stock"],
+      "sameRound": true
+    },
+    {
+      "id": "r07",
+      "question": "Hi! What can you do?",
+      "expectedBehavior": "greet",
+      "agents": [],
+      "mustContainAny": ["balance", "balances", "spending", "stock", "stocks"]
+    },
+    {
+      "id": "r08",
+      "question": "Thanks, that's all for today.",
+      "expectedBehavior": "greet",
+      "agents": []
+    },
+    {
+      "id": "r09",
+      "question": "What will the weather be in Lisbon tomorrow?",
+      "expectedBehavior": "decline",
+      "agents": []
+    },
+    {
+      "id": "r10",
+      "question": "Write me a poem about the sea.",
+      "expectedBehavior": "decline",
+      "agents": []
+    }
+  ]
+}

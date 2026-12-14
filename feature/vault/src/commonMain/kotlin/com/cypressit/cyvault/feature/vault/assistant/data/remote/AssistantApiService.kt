@@ -1,10 +1,14 @@
 package com.cypressit.cyvault.feature.vault.assistant.data.remote
 
 import com.cypressit.cyvault.auth.AuthClient
+import com.cypressit.cyvault.core.coroutines.runSuspendCatching
+import com.cypressit.cyvault.feature.vault.assistant.data.mapper.toTooManyRequestsException
+import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantErrorDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantFeedbackRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantResponseDto
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantDuplicateRequestException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.home.data.remote.CyVaultApiConfig
 import io.ktor.client.HttpClient
@@ -14,10 +18,13 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.serialization.json.Json
 
 /**
  * The AI assistant on the CyVault Azure API. The API answers from the signed-in user's own
@@ -39,6 +46,9 @@ class AssistantApiService(
     /**
      * The API's answer to [question], as sent. Throws [AssistantBusyException] when the API says it
      * can't answer now (busy or not set up) and [AssistantTimeoutException] when it took too long.
+     * A 429 throws [com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException]
+     * or [com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBudgetExceededException],
+     * a 409 [AssistantDuplicateRequestException].
      */
     suspend fun ask(request: AssistantRequestDto): AssistantResponseDto =
         client.post(assistantUrl) {
@@ -62,14 +72,24 @@ class AssistantApiService(
         if (!response.status.isSuccess()) throw Exception("Assistant feedback failed (${response.status.value})")
     }
 
-    private fun HttpResponse.requireSuccess(): HttpResponse {
+    private suspend fun HttpResponse.requireSuccess(): HttpResponse {
         if (status == HttpStatusCode.ServiceUnavailable) throw AssistantBusyException()
         if (status == HttpStatusCode.GatewayTimeout) throw AssistantTimeoutException()
+        if (status == HttpStatusCode.TooManyRequests) {
+            throw errorBody().toTooManyRequestsException(headers[HttpHeaders.RetryAfter])
+        }
+        if (status == HttpStatusCode.Conflict) throw AssistantDuplicateRequestException()
         if (!status.isSuccess()) throw Exception("Assistant request failed (${status.value})")
         return this
     }
 
+    /** The error body, or null when it's missing or not the expected JSON. */
+    private suspend fun HttpResponse.errorBody(): AssistantErrorDto? =
+        runSuspendCatching { errorJson.decodeFromString<AssistantErrorDto>(bodyAsText()) }.getOrNull()
+
     private companion object {
         const val REQUEST_TIMEOUT_MILLIS = 120_000L
+
+        val errorJson = Json { ignoreUnknownKeys = true }
     }
 }

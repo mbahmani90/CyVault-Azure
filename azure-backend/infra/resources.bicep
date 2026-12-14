@@ -24,7 +24,16 @@ var challengeTableName = 'challenges'
 var pushTokenTableName = 'pushtokens'
 var assistantUsageTableName = 'assistantusage'
 var assistantFeedbackTableName = 'assistantfeedback'
+var assistantLimitsTableName = 'assistantlimits'
+// Per-user assistant limits (POST /me/assistant); 0 turns a check off.
+var assistantLimitsPerMinute = 10
+var assistantLimitsPerDay = 200
+var assistantLimitsTokensPerDay = 300000
 var assistantFeedbackContainerName = 'assistantfeedback'
+var stockDailyTableName = 'stockdaily'
+var stockNewsTableName = 'stocknews'
+// The nightly stock scoring's schedule (NCRONTAB, UTC): 22:30, after the US close (21:00 UTC in winter, 20:00 in summer).
+var stockScoringSchedule = '0 30 22 * * *'
 var cardKeyName = 'card-key'
 var feedbackKeyName = 'feedback-key'
 var deploymentContainerName = 'app-package'
@@ -133,6 +142,10 @@ var foundryName = 'ai-cyvault-swc-${token}'
 // resource then, and the Function reads the OpenAI key from Key Vault instead.
 var useFoundry = assistantProvider == 'foundry'
 var openAIKeySecretName = 'openai-api-key'
+// Finnhub's API key for the nightly stock scoring. Bicep doesn't create the secret (that would put
+// the key in a parameter); the developer sets it once with `az keyvault secret set`. Until then the
+// app setting stays an unresolved reference and the scoring logs and does nothing.
+var finnhubKeySecretName = 'finnhub-api-key'
 
 // Built-in role definition IDs
 var roles = {
@@ -310,6 +323,23 @@ resource avatarStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     // One row per rated answer: like or dislike, and whether the chat was shared.
     resource assistantFeedback 'tables' = {
       name: assistantFeedbackTableName
+    }
+
+    // Per user (PartitionKey oid) two reused rows: the question counters with recent request ids
+    // ("requests") and the day's tokens ("tokens"). A new minute or day resets the count in place.
+    resource assistantLimits 'tables' = {
+      name: assistantLimitsTableName
+    }
+
+    // One row per stock per day (PartitionKey ticker, RowKey date): measures and scores. Kept.
+    resource stockDaily 'tables' = {
+      name: stockDailyTableName
+    }
+
+    // Labelled headlines per stock (PartitionKey ticker, RowKey date_newsId); the nightly run
+    // deletes those older than 30 days.
+    resource stockNews 'tables' = {
+      name: stockNewsTableName
     }
   }
 }
@@ -518,6 +548,14 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       AssistantFeedbackStorage__TableName: assistantFeedbackTableName
       AssistantFeedbackStorage__BlobServiceUri: avatarStorage.properties.primaryEndpoints.blob
       AssistantFeedbackStorage__ContainerName: assistantFeedbackContainerName
+      AssistantLimitsStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
+      AssistantLimitsStorage__TableName: assistantLimitsTableName
+      StockStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
+      StockStorage__DailyTableName: stockDailyTableName
+      StockStorage__NewsTableName: stockNewsTableName
+      // Read by the Functions host from Key Vault with the Function's identity (keyVaultSecretsUser below).
+      Stock__FinnhubApiKey: '@Microsoft.KeyVault(VaultName=${keyVault.name};SecretName=${finnhubKeySecretName})'
+      StockScoringSchedule: stockScoringSchedule
       // Without a version, so new cards are always wrapped with card-key's current version.
       CardEncryption__KeyId: keyVault::cardKey.properties.keyUri
       FeedbackEncryption__KeyId: keyVault::feedbackKey.properties.keyUri
@@ -544,6 +582,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Assistant__Pricing__InputPerMillion: assistantDefault.pricing.input
       Assistant__Pricing__CachedInputPerMillion: assistantDefault.pricing.cachedInput
       Assistant__Pricing__OutputPerMillion: assistantDefault.pricing.output
+      // Per user: questions per minute and per UTC day, and total tokens per UTC day (0 = no limit).
+      Assistant__Limits__PerMinute: string(assistantLimitsPerMinute)
+      Assistant__Limits__PerDay: string(assistantLimitsPerDay)
+      Assistant__Limits__TokensPerDay: string(assistantLimitsTokensPerDay)
       Search__Endpoint: 'https://${search.name}.search.windows.net'
       Search__IndexName: balanceIndexName
     }, assistantModelSettings)
@@ -801,6 +843,68 @@ resource developerAssistantFeedbackTableContributor 'Microsoft.Authorization/rol
   }
 }
 
+// The Function may read and write the assistantlimits table: per-user question counters and token budget.
+resource assistantLimitsContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(avatarStorage::tableService::assistantLimits.id, functionApp.id, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::assistantLimits
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource developerAssistantLimitsContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(avatarStorage::tableService::assistantLimits.id, principalId, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::assistantLimits
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+// The Function may read and write the stockdaily and stocknews tables: the nightly stock scoring.
+resource stockDailyContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(avatarStorage::tableService::stockDaily.id, functionApp.id, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::stockDaily
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource developerStockDailyContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(avatarStorage::tableService::stockDaily.id, principalId, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::stockDaily
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
+resource stockNewsContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(avatarStorage::tableService::stockNews.id, functionApp.id, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::stockNews
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource developerStockNewsContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(avatarStorage::tableService::stockNews.id, principalId, roles.storageTableDataContributor)
+  scope: avatarStorage::tableService::stockNews
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+    principalId: principalId
+    principalType: 'User'
+  }
+}
+
 // The Function may read and write blobs in the assistantfeedback container only: shared chats.
 resource assistantFeedbackBlobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(avatarStorage::blobs::assistantFeedback.id, functionApp.id, roles.storageBlobDataContributor)
@@ -869,8 +973,8 @@ resource developerFoundryOpenAIUser 'Microsoft.Authorization/roleAssignments@202
   }
 }
 
-// With the OpenAI API, the Function may read the vault's secrets (only the OpenAI key is there).
-resource keyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!useFoundry) {
+// The Function may read the vault's secrets: the Finnhub key, and with the OpenAI API its key.
+resource keyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(keyVault.id, functionApp.id, roles.keyVaultSecretsUser)
   scope: keyVault
   properties: {
@@ -880,8 +984,8 @@ resource keyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01
   }
 }
 
-// Lets the developer put the OpenAI key into the vault (`az keyvault secret set`).
-resource developerKeyVaultSecretsOfficer 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!useFoundry && !empty(principalId)) {
+// Lets the developer put the Finnhub key (and the OpenAI key) into the vault (`az keyvault secret set`).
+resource developerKeyVaultSecretsOfficer 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
   name: guid(keyVault.id, principalId, roles.keyVaultSecretsOfficer)
   scope: keyVault
   properties: {
@@ -946,4 +1050,5 @@ output assistantDeployment string = assistantDefault.id
 output embeddingDeployment string = embeddingModelName
 output keyVaultName string = keyVault.name
 output openAIKeySecretName string = useFoundry ? '' : openAIKeySecretName
+output finnhubKeySecretName string = finnhubKeySecretName
 output searchEndpoint string = 'https://${search.name}.search.windows.net'

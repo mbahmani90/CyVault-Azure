@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.Globalization;
 using System.Text.Json;
 using Azure;
 using Azure.Identity;
@@ -11,17 +12,20 @@ using Microsoft.Extensions.Logging;
 namespace CyVault.Api.Assistant;
 
 /// <summary>
-/// The AI assistant: the user asks a question about their own data and gets an answer.
-/// The question goes to the agent loop (<see cref="AssistantChat"/>): the chat model the user picked
-/// from the allowlist (<see cref="AssistantModels"/>), else the default, searches and sums the user's
-/// balances through tools. Every tool uses the oid from the token,
-/// never a user ID chosen by the model. Each answer's tokens and cost are saved to the usage table
-/// and returned with it.
+/// The AI assistant: the user asks a question about their own money or about stocks and gets an
+/// answer. The question goes to the team lead (<see cref="AssistantChat"/>) on the chat model the
+/// user picked from the allowlist (<see cref="AssistantModels"/>), else the default; it routes to the
+/// sub-agents (accounts, stock), each on its own model. Every tool uses the oid from the token, never
+/// a user ID chosen by a model. Each answer's tokens and cost, totalled over all the agents and each
+/// part priced by its own model, are saved to the usage table and returned with it. Before any model
+/// call, <see cref="AssistantLimits"/> checks the user's questions per minute and per day, the day's
+/// token budget and an optional request id (429 or 409 when refused).
 /// </summary>
 public sealed class AssistantFunctions(
     AssistantChat chat,
     AssistantModels models,
     AssistantUsageLog usageLog,
+    AssistantLimits limits,
     TimeProvider clock,
     ILogger<AssistantFunctions> logger)
 {
@@ -35,6 +39,18 @@ public sealed class AssistantFunctions(
 
     /// <summary>The 400 error code for a model id that isn't on the allowlist.</summary>
     public const string UnknownModelError = "unknown_model";
+
+    /// <summary>The 400 error code for a requestId that isn't a GUID.</summary>
+    public const string InvalidRequestIdError = "invalid_request_id";
+
+    /// <summary>The 429 error code for too many questions in a minute or a day (<see cref="AssistantLimits"/>).</summary>
+    public const string RateLimitedError = "rate_limited";
+
+    /// <summary>The 429 error code once the day's token budget is used up.</summary>
+    public const string BudgetExceededError = "budget_exceeded";
+
+    /// <summary>The 409 error code for a requestId already sent in the last 10 minutes.</summary>
+    public const string DuplicateRequestError = "duplicate_request";
 
     [Function("PostAssistant")]
     public async Task<IActionResult> Ask(
@@ -53,7 +69,7 @@ public sealed class AssistantFunctions(
         }
         catch (JsonException)
         {
-            return new BadRequestObjectResult("The body must be JSON: { \"question\", \"history\", \"model\" }.");
+            return new BadRequestObjectResult("The body must be JSON: { \"question\", \"history\", \"model\", \"requestId\" }.");
         }
 
         var question = body?.Question?.Trim();
@@ -81,23 +97,63 @@ public sealed class AssistantFunctions(
         if (model is null || !chat.IsConfigured(model.Id))
             return new ObjectResult("The assistant isn't set up here.") { StatusCode = StatusCodes.Status503ServiceUnavailable };
 
+        Guid? requestId = null;
+        if (!string.IsNullOrWhiteSpace(body.RequestId))
+        {
+            if (!Guid.TryParse(body.RequestId, out var parsed))
+                return new BadRequestObjectResult(new AssistantErrorResponse(
+                    InvalidRequestIdError, "requestId must be a GUID, or left out."));
+            requestId = parsed;
+        }
+
+        // Before any model call: the token budget, the request id and the question counters.
+        AssistantLimitDecision limit;
+        try
+        {
+            limit = await limits.TryStartAsync(caller.ObjectId!, requestId, cancellationToken);
+        }
+        catch (RequestFailedException e)
+        {
+            // Fail closed: without the counters nothing stops the model calls that cost money.
+            logger.LogError(e, "Couldn't check the assistant limits for {ObjectId}", caller.ObjectId);
+            return new ObjectResult("The assistant is busy, try again shortly.") { StatusCode = StatusCodes.Status503ServiceUnavailable };
+        }
+        if (limit.Outcome != AssistantLimitOutcome.Allowed)
+            return Refused(req, caller.ObjectId!, limit);
+
+        var answered = false;
         try
         {
             var reply = await chat.AskAsync(model.Id, caller.ObjectId!, question, turns, cancellationToken);
-            var pricing = model.Pricing;
-            var cost = pricing.CostOf(reply.Usage);
+            answered = true;
+            // Lead and sub-agents together, for the daily token budget.
+            await limits.AddTokensAsync(caller.ObjectId!, reply.Usage.TotalTokens, cancellationToken);
+            // Each agent at its own model's prices; the currency is the lead's (all share Assistant:Pricing:Currency).
+            var currency = model.Pricing.Currency;
+            var agents = reply.Agents.Select(part => new PricedAgentUsage(part, PricingOf(part.Usage.Model).CostOf(part.Usage))).ToList();
+            var cost = agents.Sum(part => part.Cost);
             var answerId = await usageLog.SaveAsync(
-                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, reply.PromptVersion, cost, pricing.Currency,
+                caller.ObjectId!, clock.GetUtcNow(), reply.Usage, reply.PromptVersion, cost, currency, agents,
                 cancellationToken);
             // One line per answer with every number as its own field: the assistant workbook in
-            // Application Insights charts these (infra/workbooks/assistant.workbook.json).
+            // Application Insights charts these (infra/workbooks/assistant.workbook.json). The totals
+            // are over every agent; Model is the lead's, the one the user picked.
             logger.LogInformation(
                 "Assistant usage for {ObjectId}: {Model}, prompt {PromptVersion}, {ModelCalls} model calls, " +
                 "{InputTokens} input ({CachedInputTokens} cached) and {OutputTokens} output tokens, cost {Cost} {Currency}",
                 caller.ObjectId, reply.Usage.Model, reply.PromptVersion, reply.Usage.ModelCalls, reply.Usage.InputTokens,
-                reply.Usage.CachedInputTokens, reply.Usage.OutputTokens, cost, pricing.Currency);
+                reply.Usage.CachedInputTokens, reply.Usage.OutputTokens, cost, currency);
+            // And one line per agent ("Assistant agent usage", so the workbook's totals don't count it twice).
+            foreach (var part in agents)
+            {
+                logger.LogInformation(
+                    "Assistant agent usage for {ObjectId}: {Agent} on {Model}, prompt {PromptVersion}, {ModelCalls} model calls, " +
+                    "{InputTokens} input ({CachedInputTokens} cached) and {OutputTokens} output tokens, cost {Cost} {Currency}",
+                    caller.ObjectId, part.Part.Agent, part.Part.Usage.Model, part.Part.PromptVersion, part.Part.Usage.ModelCalls,
+                    part.Part.Usage.InputTokens, part.Part.Usage.CachedInputTokens, part.Part.Usage.OutputTokens, part.Cost, currency);
+            }
             return new OkObjectResult(new AssistantResponse(
-                reply.Answer, answerId, AssistantUsageMapper.ToResponse(reply.Usage, cost, pricing.Currency)));
+                reply.Answer, answerId, AssistantUsageMapper.ToResponse(reply.Usage, cost, currency)));
         }
         // Still busy after the SDK's own retries: the user can ask again shortly.
         catch (ClientResultException e) when (e.Status == StatusCodes.Status429TooManyRequests)
@@ -126,7 +182,38 @@ public sealed class AssistantFunctions(
             logger.LogError(e, "Couldn't get a token for the assistant's model or search");
             return new StatusCodeResult(StatusCodes.Status502BadGateway);
         }
+        finally
+        {
+            // No answer: the app may send the same request id again. The question still counted.
+            if (!answered && requestId is { } id)
+                await limits.ReleaseAsync(caller.ObjectId!, id, CancellationToken.None);
+        }
     }
+
+    private IActionResult Refused(HttpRequest req, string oid, AssistantLimitDecision limit)
+    {
+        if (limit.Outcome == AssistantLimitOutcome.Duplicate)
+        {
+            logger.LogInformation("Assistant duplicate request from {ObjectId}", oid);
+            return new ConflictObjectResult(new AssistantErrorResponse(
+                DuplicateRequestError, "This question was already sent."));
+        }
+
+        // One line per refusal, so the workbook can chart abuse and budget hits.
+        logger.LogWarning(
+            "Assistant refused for {ObjectId}: {Outcome} {Limit}, retry after {RetryAfter} s",
+            oid, limit.Outcome, limit.Limit ?? "tokens_per_day", limit.RetryAfterSeconds);
+        req.HttpContext.Response.Headers.RetryAfter = limit.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+        var body = limit.Outcome == AssistantLimitOutcome.BudgetExceeded
+            ? new AssistantErrorResponse(BudgetExceededError, "You've used today's assistant allowance. Try again tomorrow.")
+            : limit.Limit == AssistantLimits.PerDayLimit
+                ? new AssistantErrorResponse(RateLimitedError, "You've asked the most questions allowed today. Try again tomorrow.")
+                : new AssistantErrorResponse(RateLimitedError, "Too many questions at once. Try again in a moment.");
+        return new ObjectResult(body) { StatusCode = StatusCodes.Status429TooManyRequests };
+    }
+
+    // Sub-agents' models come from the same allowlist (SubAgentModel.Resolve checks it at start-up).
+    private AssistantPricing PricingOf(string modelId) => models.Find(modelId)?.Pricing ?? AssistantPricing.Unset;
 
     /// <summary>The chat models the user may pick for <c>POST /me/assistant</c>, and the default.</summary>
     [Function("GetAssistantModels")]
@@ -145,9 +232,11 @@ public sealed class AssistantFunctions(
 /// first, so a follow-up like "what about October?" makes sense. The turns come from the client, so
 /// they only steer the model: every tool still reads the caller's own data only. <c>Model</c> is an id
 /// from <c>GET /me/assistant/models</c>; missing means the default. The prompt version is never the
-/// client's to choose: the backend picks it for the model.
+/// client's to choose: the backend picks it for the model. <c>RequestId</c> is an optional GUID the
+/// client picks once per question: the same one again within 10 minutes is refused with 409.
 /// </summary>
-public sealed record AssistantRequest(string? Question, IReadOnlyList<AssistantTurn>? History = null, string? Model = null);
+public sealed record AssistantRequest(
+    string? Question, IReadOnlyList<AssistantTurn>? History = null, string? Model = null, string? RequestId = null);
 
 /// <summary>One earlier question and the answer it got.</summary>
 public sealed record AssistantTurn(string? Question, string? Answer);
@@ -162,5 +251,5 @@ public sealed record AssistantResponse(string Answer, string? AnswerId, Assistan
 public sealed record AssistantUsageResponse(
     int InputTokens, int CachedInputTokens, int OutputTokens, int TotalTokens, decimal Cost, string Currency);
 
-/// <summary>A 400 the client can act on: a stable code and a message for people.</summary>
+/// <summary>An error the client can act on (400, 409, 429): a stable code and a message for people.</summary>
 public sealed record AssistantErrorResponse(string Error, string Message);

@@ -27,6 +27,14 @@ public sealed record AssistantUsage(
         InputTokens + inputTokens,
         CachedInputTokens + cachedInputTokens,
         OutputTokens + outputTokens);
+
+    /// <summary>This usage and <paramref name="other"/> together, still recorded under this usage's model.</summary>
+    public AssistantUsage Plus(AssistantUsage other) => new(
+        string.IsNullOrEmpty(Model) ? other.Model : Model,
+        ModelCalls + other.ModelCalls,
+        InputTokens + other.InputTokens,
+        CachedInputTokens + other.CachedInputTokens,
+        OutputTokens + other.OutputTokens);
 }
 
 /// <summary>What one chat model charges per million tokens, from Assistant:Models:{n}:Pricing (else Assistant:Pricing) in the settings.</summary>
@@ -65,5 +73,16 @@ public sealed record AssistantPricing(
     }
 }
 
-/// <summary>The model's answer, what it took to get it, and the prompt version that asked.</summary>
-public sealed record AssistantReply(string Answer, AssistantUsage Usage, string PromptVersion);
+/// <summary>
+/// What one agent used for one answer: the team lead ("lead") or a sub-agent ("accounts", "stock"),
+/// on its own model (<see cref="AssistantUsage.Model"/>) with its own prompt version.
+/// </summary>
+public sealed record AgentUsage(string Agent, string PromptVersion, AssistantUsage Usage);
+
+/// <summary>
+/// The assistant's answer, what it took to get it and the lead's prompt version. <see cref="Usage"/>
+/// is the total over the lead and every sub-agent call, recorded under the lead's model;
+/// <see cref="Agents"/> is the same per agent (the lead first), each on its own model, for pricing.
+/// </summary>
+public sealed record AssistantReply(
+    string Answer, AssistantUsage Usage, string PromptVersion, IReadOnlyList<AgentUsage> Agents);
