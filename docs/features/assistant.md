@@ -67,13 +67,37 @@ The API is unchanged by the multi-agent backend: the backend now routes each que
 
 ## Screen
 
-`AssistantState`: `messages`, `question`, `isAsking`, `sharePromptFor` (the "Share this chat?" dialog).
+`AssistantState`: `messages`, `question`, `isAsking`, `sharePromptFor` (the "Share this chat?" dialog),
+`modelPicker` (`ModelPickerState`: the model dialog).
 Intents: `QuestionChanged`, `SendQuestion`, `SuggestionClicked`, `LikeAnswer`, `DislikeAnswer`,
-`ShareChatAnswered`. Effects: `AskFailed(Busy | TimedOut | Failed | RateLimited | DailyQuestionLimit | BudgetExceeded)` puts the question back in the field,
-`RateFailed` resets the buttons.
+`ShareChatAnswered`, `SettingsClicked`, `ModelMenuExpandedChanged`, `ModelSelected`, `ConfirmModel`, `DismissDialog`,
+`RetryModels`. Effects: `AskFailed(Busy | TimedOut | Failed | RateLimited | DailyQuestionLimit | BudgetExceeded | UnknownModel)`
+puts the question back in the field, `RateFailed` resets the buttons, `ModelSaveFailed` keeps the model in use.
+
+## Model choice in the app
+
+- **Icon:** a Material Settings icon at the top right of the Assistant top bar (`AssistantTags.SETTINGS_BUTTON`).
+  The top bar shows nothing else about the model.
+- **Dialog:** a title, an exposed dropdown listing the models by label with the picked one shown, the model in
+  use named small under it ("In use: …"), and Save / Cancel. Save applies the pick from the next question on;
+  Cancel or a tap outside changes nothing. While the models load it shows a loading state; if the call fails, a
+  short message and Retry, and questions keep going to the default (or the saved choice).
+- **Loading:** `GET /me/assistant/models` the first time the dialog opens (`LoadAssistantModelsUseCase`), kept for
+  the screen's lifetime.
+- **Saving:** Jetpack DataStore, the app's existing Preferences DataStore (the device-ID one, file
+  `device_ids.preferences_pb`), key **`assistant-model`** (`DataStoreAssistantModelStore`). It's **one choice per
+  device**, not per user, for now. Picking the default clears the key (`SaveAssistantModelUseCase`), so nothing is sent.
+- **Sending:** `AskAssistantUseCase` sends the saved id as `model`; no saved id means no `model` in the body (the
+  DTO field is `@EncodeDefault(NEVER)`, because the app's client encodes defaults).
+- **Fallbacks:** a saved id that isn't in the models list is cleared when the list loads, and the default is shown.
+  A `400 unknown_model` reply (`AssistantUnknownModelException`) clears the saved id, shows "That model isn't
+  available. Using the default.", puts the question back in the field and drops the cached list, so the dialog
+  loads it again. A `503` for a listed model is the usual Busy message.
 
 ## Tests
 
-`AssistantApiServiceTest`, `AssistantMapperTest`, `AssistantRepositoryImplTest`, `AskAssistantUseCaseTest`, `RateAnswerUseCaseTest`,
-`AnswerMarkdownTest`, `ChatMessageMapperTest`, `AssistantViewModelTest`,
-`AssistantScreenTest`, `AssistantRouteTest`; fake: `FakeAssistantRepository`.
+`AssistantApiServiceTest`, `AssistantMapperTest`, `AssistantRepositoryImplTest`, `DataStoreAssistantModelStoreTest`,
+`AskAssistantUseCaseTest`, `RateAnswerUseCaseTest`, `LoadAssistantModelsUseCaseTest`, `SaveAssistantModelUseCaseTest`,
+`AnswerMarkdownTest`, `ChatMessageMapperTest`, `ModelOptionMapperTest`, `AssistantViewModelTest`,
+`AssistantModelPickerViewModelTest`, `AssistantScreenTest`, `AssistantModelDialogTest`, `AssistantRouteTest`;
+fakes: `FakeAssistantRepository`, `InMemoryPreferencesDataStore`.

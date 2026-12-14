@@ -29,6 +29,19 @@ enum class AnswerRating { Like, Dislike }
  */
 data class SharedChat(val history: List<AssistantTurn>, val question: String, val answer: String)
 
+/** A chat model the user may pick for the assistant: [id] is sent with questions, [label] is shown. */
+data class AssistantModel(val id: String, val label: String)
+
+/**
+ * The models the user may pick. [defaultId] is the one the API uses when none is sent; [selectedId] is the
+ * one questions go to: the user's saved choice when it's still offered, otherwise [defaultId].
+ */
+data class AssistantModels(
+    val defaultId: String,
+    val models: List<AssistantModel>,
+    val selectedId: String = defaultId,
+)
+
 /** The API's own limits on a question and the conversation sent with it. */
 object AssistantQuestion {
     const val MAX_LENGTH = 1000

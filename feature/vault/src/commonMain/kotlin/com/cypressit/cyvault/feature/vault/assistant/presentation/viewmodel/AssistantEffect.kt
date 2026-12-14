@@ -6,6 +6,9 @@ sealed interface AssistantEffect {
 
     /** The like or dislike wasn't saved; the buttons are back as they were. */
     data object RateFailed : AssistantEffect
+
+    /** The picked model wasn't saved; the one in use stays. */
+    data object ModelSaveFailed : AssistantEffect
 }
 
 enum class AssistantError {
@@ -21,4 +24,7 @@ enum class AssistantError {
 
     /** Today's assistant budget is used up: it resets at midnight UTC. */
     BudgetExceeded,
+
+    /** The saved model isn't offered any more: the choice is cleared and the default is used. */
+    UnknownModel,
 }

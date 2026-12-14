@@ -1,8 +1,10 @@
 package com.cypressit.cyvault.feature.vault.assistant.data.repository
 
+import com.cypressit.cyvault.feature.vault.assistant.data.local.DataStoreAssistantModelStore
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.AssistantApiService
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.fake.FakeAuthClient
+import com.cypressit.cyvault.feature.vault.fake.InMemoryPreferencesDataStore
 import com.cypressit.cyvault.feature.vault.home.data.remote.CyVaultApiConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -23,11 +25,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AssistantRepositoryImplTest {
 
     private val requests = mutableListOf<HttpRequestData>()
+    private val modelStore = DataStoreAssistantModelStore(InMemoryPreferencesDataStore())
 
     /** Answers with [status]: 200 with an answer, or the error with its body. */
     private fun repository(status: () -> HttpStatusCode = { HttpStatusCode.OK }) = AssistantRepositoryImpl(
@@ -36,7 +40,11 @@ class AssistantRepositoryImplTest {
                 MockEngine { request ->
                     requests += request
                     val code = status()
-                    val body = if (code == HttpStatusCode.OK) ANSWER else RATE_LIMITED
+                    val body = when {
+                        code != HttpStatusCode.OK -> RATE_LIMITED
+                        request.url.encodedPath.endsWith("/models") -> MODELS
+                        else -> ANSWER
+                    }
                     respond(body, code, headersOf(HttpHeaders.ContentType, "application/json"))
                 },
             ) {
@@ -46,6 +54,7 @@ class AssistantRepositoryImplTest {
             authClient = FakeAuthClient(),
             config = CyVaultApiConfig(baseUrl = "https://api.test/api", appIdUri = "api://test-api"),
         ),
+        modelStore,
     )
 
     private fun sentRequestIds(): List<String> = requests.map {
@@ -77,7 +86,44 @@ class AssistantRepositoryImplTest {
         assertNotEquals(ids[0], ids[1])
     }
 
+    @Test
+    fun ask_sendsTheModelGiven() = runTest {
+        repository().ask("Fruit?", emptyList(), model = "gpt-5.4")
+
+        val body = Json.parseToJsonElement((requests.single().body as TextContent).text).jsonObject
+        assertEquals("gpt-5.4", body.getValue("model").jsonPrimitive.content)
+    }
+
+    @Test
+    fun models_mapsTheList() = runTest {
+        val models = repository().models().getOrThrow()
+
+        assertEquals("gpt-5.4-mini", models.defaultId)
+        assertEquals("gpt-5.4-mini", models.selectedId)
+        assertEquals(listOf("gpt-5.4-mini", "gpt-5.4"), models.models.map { it.id })
+    }
+
+    @Test
+    fun models_failure_isAFailedResult() = runTest {
+        assertTrue(repository { HttpStatusCode.InternalServerError }.models().isFailure)
+    }
+
+    @Test
+    fun savedModel_persistsInTheStoreAndClears() = runTest {
+        val repository = repository()
+        assertNull(repository.savedModelId())
+
+        repository.saveModelId("gpt-5.4")
+        assertEquals("gpt-5.4", repository().savedModelId())
+
+        repository.saveModelId(null)
+        assertNull(repository.savedModelId())
+    }
+
     private companion object {
+        const val MODELS =
+            """{"default":"gpt-5.4-mini","models":[{"id":"gpt-5.4-mini","label":"GPT-5.4 mini"},""" +
+                """{"id":"gpt-5.4","label":"GPT-5.4"}]}"""
         const val ANSWER = """{"answer":"12.50 EUR"}"""
         const val RATE_LIMITED = """{"error":"rate_limited"}"""
         val GUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")

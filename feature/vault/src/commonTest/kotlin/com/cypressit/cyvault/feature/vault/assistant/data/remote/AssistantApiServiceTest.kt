@@ -8,6 +8,7 @@ import com.cypressit.cyvault.feature.vault.assistant.domain.repository.Assistant
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantDuplicateRequestException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantUnknownModelException
 import com.cypressit.cyvault.feature.vault.fake.FakeAuthClient
 import com.cypressit.cyvault.feature.vault.home.data.remote.CyVaultApiConfig
 import io.ktor.client.HttpClient
@@ -31,6 +32,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 
@@ -47,7 +49,15 @@ class AssistantApiServiceTest {
                     handler(request)
                 },
             ) {
-                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+                // As the app's client: defaults are encoded.
+                install(ContentNegotiation) {
+                    json(
+                        Json {
+                            ignoreUnknownKeys = true
+                            encodeDefaults = true
+                        },
+                    )
+                }
                 install(HttpTimeout)
             },
             authClient = authClient,
@@ -159,6 +169,74 @@ class AssistantApiServiceTest {
             api { respond("", HttpStatusCode.BadGateway) }.ask(AssistantRequestDto("Fruit?"))
         }
         assertEquals("Assistant request failed (502)", error.message)
+    }
+
+    private fun answered() = api {
+        respond("""{"answer":"12.50 EUR"}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+    }
+
+    private fun sentBody() = Json.parseToJsonElement((requests.single().body as TextContent).text).jsonObject
+
+    @Test
+    fun ask_withAModel_sendsIt() = runTest {
+        answered().ask(AssistantRequestDto("Fruit?", model = "gpt-5.4"))
+
+        assertEquals("gpt-5.4", sentBody().getValue("model").jsonPrimitive.content)
+    }
+
+    @Test
+    fun ask_withoutAModel_leavesItOut() = runTest {
+        answered().ask(AssistantRequestDto("Fruit?"))
+
+        assertFalse("model" in sentBody())
+    }
+
+    @Test
+    fun ask_badRequestUnknownModel_throwsUnknownModel() = runTest {
+        assertFailsWith<AssistantUnknownModelException> {
+            api {
+                respond(
+                    """{"error":"unknown_model","message":"model must be one of: gpt-5.4-mini"}""",
+                    HttpStatusCode.BadRequest,
+                    headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }.ask(AssistantRequestDto("Fruit?", model = "gpt-old"))
+        }
+    }
+
+    @Test
+    fun ask_otherBadRequest_throwsAPlainFailure() = runTest {
+        val error = assertFailsWith<Exception> {
+            api { respond("""{"error":"invalid_request_id"}""", HttpStatusCode.BadRequest) }
+                .ask(AssistantRequestDto("Fruit?"))
+        }
+        assertEquals("Assistant request failed (400)", error.message)
+    }
+
+    @Test
+    fun models_getsTheListWithABalanceScopeToken() = runTest {
+        val models = api {
+            respond(
+                """{"default":"gpt-5.4-mini","models":[{"id":"gpt-5.4-mini","label":"GPT-5.4 mini"},""" +
+                    """{"id":"gpt-5.4","label":"GPT-5.4"}]}""",
+                HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }.models()
+
+        val request = requests.single()
+        assertEquals(HttpMethod.Get, request.method)
+        assertEquals("https://api.test/api/me/assistant/models", request.url.toString())
+        assertEquals("Bearer test-token", request.headers[HttpHeaders.Authorization])
+        assertEquals(listOf(listOf("api://test-api/Balance.ReadWrite")), authClient.requestedScopes)
+        assertEquals("gpt-5.4-mini", models.default)
+        assertEquals(listOf("GPT-5.4 mini", "GPT-5.4"), models.models.map { it.label })
+    }
+
+    @Test
+    fun models_error_throws() = runTest {
+        val error = assertFailsWith<Exception> { api { respond("", HttpStatusCode.InternalServerError) }.models() }
+        assertEquals("Assistant models failed (500)", error.message)
     }
 
     @Test

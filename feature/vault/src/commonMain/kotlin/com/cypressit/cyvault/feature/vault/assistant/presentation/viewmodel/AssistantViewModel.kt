@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cypressit.cyvault.core.presentation.MviViewModel
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantModels
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantQuestion
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
@@ -11,12 +12,17 @@ import com.cypressit.cyvault.feature.vault.assistant.domain.repository.Assistant
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantUnknownModelException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.LoadAssistantModelsUseCase
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.SaveAssistantModelUseCase
 import com.cypressit.cyvault.feature.vault.assistant.presentation.mapper.toChatMessage
+import com.cypressit.cyvault.feature.vault.assistant.presentation.mapper.toOptionsUi
 import com.cypressit.cyvault.feature.vault.assistant.presentation.mapper.toQuestionMessage
 import com.cypressit.cyvault.feature.vault.assistant.presentation.mapper.toRatingUi
 import com.cypressit.cyvault.feature.vault.assistant.presentation.model.ChatMessageUi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,11 +37,13 @@ import kotlin.time.Duration.Companion.minutes
  * The assistant tab: the user asks about their money and the answers appear as a conversation.
  * Each question goes to the API with the earlier turns, so follow-ups like "what about October?" work.
  * Each answer can be liked or disliked; with a dislike, the user may share the chat to help improve
- * the assistant.
+ * the assistant. The settings icon opens a dialog to pick the chat model for the next questions.
  */
 class AssistantViewModel(
     private val askAssistant: AskAssistantUseCase,
     private val rateAnswer: RateAnswerUseCase,
+    private val loadModels: LoadAssistantModelsUseCase,
+    private val saveModel: SaveAssistantModelUseCase,
 ) : ViewModel(), MviViewModel<AssistantState, AssistantIntent, AssistantEffect> {
 
     private val _state = MutableStateFlow(AssistantState())
@@ -55,6 +63,11 @@ class AssistantViewModel(
     /** The rating the answer with the open share dialog had before the dislike, to go back to on failure. */
     private var ratingBeforeDislike: ChatMessageUi.RatingUi? = null
 
+    /** The models once loaded, kept for this screen's lifetime; null until then. */
+    private var models: AssistantModels? = null
+
+    private var modelsLoad: Job? = null
+
     override fun onIntent(intent: AssistantIntent) {
         when (intent) {
             // Capped as typed, so the API's length limit is never the reason a question fails.
@@ -65,7 +78,86 @@ class AssistantViewModel(
             is AssistantIntent.LikeAnswer -> like(intent.messageId)
             is AssistantIntent.DislikeAnswer -> dislike(intent.messageId)
             is AssistantIntent.ShareChatAnswered -> shareAnswered(intent.share)
+            AssistantIntent.SettingsClicked -> openModelPicker()
+            is AssistantIntent.ModelMenuExpandedChanged -> updatePicker {
+                it.copy(isMenuExpanded = intent.expanded && it.showsOptions)
+            }
+            is AssistantIntent.ModelSelected -> updatePicker { picker ->
+                if (picker.options.none { it.id == intent.modelId }) {
+                    picker
+                } else {
+                    picker.copy(pendingId = intent.modelId, isMenuExpanded = false)
+                }
+            }
+            AssistantIntent.ConfirmModel -> confirmModel()
+            AssistantIntent.DismissDialog -> updatePicker {
+                it.copy(isOpen = false, isMenuExpanded = false, pendingId = it.selectedId)
+            }
+            AssistantIntent.RetryModels -> loadModelsOnce()
         }
+    }
+
+    private fun updatePicker(transform: (ModelPickerState) -> ModelPickerState) {
+        _state.update { it.copy(modelPicker = transform(it.modelPicker)) }
+    }
+
+    /** Opens the dialog on the model in use; the models load the first time only. */
+    private fun openModelPicker() {
+        updatePicker { it.copy(isOpen = true, isMenuExpanded = false, pendingId = it.selectedId) }
+        if (models == null) loadModelsOnce()
+    }
+
+    private fun loadModelsOnce() {
+        if (modelsLoad?.isActive == true) return
+        updatePicker { it.copy(isLoading = true, hasError = false) }
+        modelsLoad = viewModelScope.launch {
+            loadModels()
+                .onSuccess { loaded ->
+                    models = loaded
+                    updatePicker {
+                        it.copy(
+                            isLoading = false,
+                            options = loaded.toOptionsUi(),
+                            selectedId = loaded.selectedId,
+                            pendingId = loaded.selectedId,
+                        )
+                    }
+                }
+                // Questions keep going to the default (or the saved choice) meanwhile.
+                .onFailure { updatePicker { it.copy(isLoading = false, hasError = true) } }
+        }
+    }
+
+    /** Saves the picked model and closes the dialog; the next question goes to it. */
+    private fun confirmModel() {
+        val picker = _state.value.modelPicker
+        val loaded = models ?: return
+        val picked = picker.pendingId ?: return
+        if (!picker.isConfirmEnabled) return
+        updatePicker { it.copy(isOpen = false, isMenuExpanded = false) }
+        if (picked == picker.selectedId) return
+        viewModelScope.launch {
+            saveModel(picked, loaded.defaultId)
+                .onSuccess {
+                    models = loaded.copy(selectedId = picked)
+                    updatePicker { it.copy(selectedId = picked, pendingId = picked) }
+                }
+                .onFailure {
+                    updatePicker { it.copy(pendingId = it.selectedId) }
+                    _effect.send(AssistantEffect.ModelSaveFailed)
+                }
+        }
+    }
+
+    /**
+     * The API doesn't know the saved model: the choice is already cleared, so the default is in use. The
+     * cached list is out of date too, so the dialog loads it again next time it opens.
+     */
+    private fun fallBackToDefaultModel() {
+        if (modelsLoad?.isActive == true) return
+        models = null
+        updatePicker { ModelPickerState(isOpen = it.isOpen) }
+        if (_state.value.modelPicker.isOpen) loadModelsOnce()
     }
 
     private fun like(messageId: Long) {
@@ -146,6 +238,7 @@ class AssistantViewModel(
                             isAsking = false,
                         )
                     }
+                    if (error is AssistantUnknownModelException) fallBackToDefaultModel()
                     // Never retried here: the user sends it again when they want to.
                     _effect.send(AssistantEffect.AskFailed(error.toAssistantError()))
                 }
@@ -165,6 +258,7 @@ private fun Throwable.toAssistantError(): AssistantError = when (this) {
         if (wait != null && wait > 1.minutes) AssistantError.DailyQuestionLimit else AssistantError.RateLimited
     }
     is AssistantBudgetExceededException -> AssistantError.BudgetExceeded
+    is AssistantUnknownModelException -> AssistantError.UnknownModel
     else -> AssistantError.Failed
 }
 

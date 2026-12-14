@@ -10,7 +10,9 @@ import com.cypressit.cyvault.feature.vault.assistant.domain.repository.Assistant
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.LoadAssistantModelsUseCase
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.SaveAssistantModelUseCase
 import com.cypressit.cyvault.feature.vault.assistant.presentation.model.ChatMessageUi
 import com.cypressit.cyvault.feature.vault.fake.FakeAssistantRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -43,7 +45,12 @@ class AssistantViewModelTest {
 
     @AfterTest fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel() = AssistantViewModel(AskAssistantUseCase(repository), RateAnswerUseCase(repository))
+    private fun viewModel() = AssistantViewModel(
+        AskAssistantUseCase(repository),
+        RateAnswerUseCase(repository),
+        LoadAssistantModelsUseCase(repository),
+        SaveAssistantModelUseCase(repository),
+    )
 
     private fun AssistantViewModel.send(question: String) {
         onIntent(AssistantIntent.QuestionChanged(question))

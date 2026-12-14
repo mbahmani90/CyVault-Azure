@@ -156,4 +156,15 @@
     <string name="assistant_share_confirm">Share</string>
     <string name="assistant_share_decline">Don't share</string>
     <string name="assistant_error_rate_failed">Couldn't save your feedback. Try again.</string>
+    <string name="assistant_error_unknown_model">That model isn't available. Using the default.</string>
+    <string name="assistant_error_model_save_failed">Couldn't save the model choice. Try again.</string>
+    <string name="assistant_settings_description">Assistant settings</string>
+    <string name="assistant_model_dialog_title">Assistant model</string>
+    <string name="assistant_model_field_label">Model</string>
+    <string name="assistant_model_current">In use: %1$s</string>
+    <string name="assistant_model_loading">Loading models…</string>
+    <string name="assistant_model_load_failed">Couldn't load the models. The assistant uses the default.</string>
+    <string name="assistant_model_retry">Retry</string>
+    <string name="assistant_model_confirm">Save</string>
+    <string name="assistant_model_cancel">Cancel</string>
 </resources>

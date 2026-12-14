@@ -2,7 +2,10 @@ package com.cypressit.cyvault.feature.vault.assistant.presentation.ui
 
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -12,8 +15,11 @@ import com.cypressit.cyvault.feature.vault.assistant.domain.repository.Assistant
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBusyException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantTimeoutException
+import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantUnknownModelException
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.AskAssistantUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.LoadAssistantModelsUseCase
 import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.RateAnswerUseCase
+import com.cypressit.cyvault.feature.vault.assistant.domain.usecase.SaveAssistantModelUseCase
 import com.cypressit.cyvault.feature.vault.assistant.presentation.viewmodel.AssistantViewModel
 import com.cypressit.cyvault.feature.vault.fake.FakeAssistantRepository
 import com.cypressit.cyvault.systemdesign.theme.CyTheme
@@ -21,6 +27,8 @@ import com.cypressit.cyvault.testtags.AssistantTags
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
@@ -31,7 +39,12 @@ class AssistantRouteTest {
 
     private fun ComposeUiTest.showRoute(repository: FakeAssistantRepository) {
         // Built outside setContent: a ViewModel constructed in a composable is a lint error.
-        val viewModel = AssistantViewModel(AskAssistantUseCase(repository), RateAnswerUseCase(repository))
+        val viewModel = AssistantViewModel(
+            AskAssistantUseCase(repository),
+            RateAnswerUseCase(repository),
+            LoadAssistantModelsUseCase(repository),
+            SaveAssistantModelUseCase(repository),
+        )
         setContent {
             CyTheme(darkTheme = false) {
                 AssistantRoute(onNavigateBack = {}, viewModel = viewModel)
@@ -108,6 +121,57 @@ class AssistantRouteTest {
         askFruit()
 
         awaitText("You've reached today's assistant limit. It resets at midnight UTC.")
+    }
+
+    @Test
+    fun unknownModel_showsItsSnackbarAndClearsTheChoice() = runComposeUiTest {
+        val repository = FakeAssistantRepository(error = AssistantUnknownModelException(), savedModel = "gpt-retired")
+        showRoute(repository)
+
+        askFruit()
+
+        awaitText("That model isn't available. Using the default.")
+        assertNull(repository.savedModel)
+    }
+
+    @Test
+    fun settingsIcon_opensTheDialog_andTheDropdownShowsTheLabels() = runComposeUiTest {
+        showRoute(FakeAssistantRepository())
+
+        onNodeWithTag(AssistantTags.SETTINGS_BUTTON).performClick()
+        awaitText("Assistant model")
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithTag(AssistantTags.MODEL_FIELD).fetchSemanticsNodes().isNotEmpty()
+        }
+        onNodeWithTag(AssistantTags.MODEL_FIELD).performClick()
+
+        awaitText("GPT-5.4")
+        // The field shows the default; the menu lists every model by label.
+        val options = onAllNodesWithTag(AssistantTags.MODEL_OPTION)
+        options.assertCountEquals(2)
+        options[0].assertTextEquals("GPT-5.4 mini")
+        options[1].assertTextEquals("GPT-5.4")
+    }
+
+    @Test
+    fun pickingAModel_sendsItWithTheNextQuestion() = runComposeUiTest {
+        val repository = FakeAssistantRepository()
+        showRoute(repository)
+
+        onNodeWithTag(AssistantTags.SETTINGS_BUTTON).performClick()
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithTag(AssistantTags.MODEL_FIELD).fetchSemanticsNodes().isNotEmpty()
+        }
+        onNodeWithTag(AssistantTags.MODEL_FIELD).performClick()
+        awaitText("GPT-5.4")
+        onNodeWithText("GPT-5.4").performClick()
+        onNodeWithTag(AssistantTags.MODEL_CONFIRM).performClick()
+        waitForIdle()
+        askFruit()
+
+        awaitText("You spent 12.50 EUR on fruit.")
+        assertEquals("gpt-5.4", repository.savedModel)
+        assertEquals(listOf<String?>("gpt-5.4"), repository.sentModels)
     }
 
     @Test

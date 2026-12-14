@@ -2,6 +2,8 @@ package com.cypressit.cyvault.feature.vault.assistant.data.mapper
 
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantErrorDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantFeedbackRequestDto
+import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantModelDto
+import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantModelsResponseDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantRequestDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantResponseDto
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantTurnDto
@@ -9,11 +11,16 @@ import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.AssistantUs
 import com.cypressit.cyvault.feature.vault.assistant.data.remote.dto.SharedChatDto
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AnswerRating
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantAnswer
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantModel
+import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantModels
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantTurn
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.AssistantUsage
 import com.cypressit.cyvault.feature.vault.assistant.domain.model.SharedChat
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantBudgetExceededException
 import com.cypressit.cyvault.feature.vault.assistant.domain.repository.AssistantRateLimitedException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -141,7 +148,57 @@ class AssistantMapperTest {
         assertNull("Wed, 21 Oct 2026 07:28:00 GMT".toRetryAfter())
     }
 
+    @Test
+    fun models_becomeTheDomainModelsInOrderWithTheDefaultSelected() {
+        val dto = AssistantModelsResponseDto(
+            default = "gpt-5.4-mini",
+            models = listOf(AssistantModelDto("gpt-5.4-mini", "GPT-5.4 mini"), AssistantModelDto("gpt-5.4", "GPT-5.4")),
+        )
+
+        assertEquals(
+            AssistantModels(
+                defaultId = "gpt-5.4-mini",
+                models = listOf(AssistantModel("gpt-5.4-mini", "GPT-5.4 mini"), AssistantModel("gpt-5.4", "GPT-5.4")),
+                selectedId = "gpt-5.4-mini",
+            ),
+            dto.toDomain(),
+        )
+    }
+
+    @Test
+    fun modelsJson_isRead() {
+        val dto = encodeDefaultsJson.decodeFromString<AssistantModelsResponseDto>(
+            """{"default":"gpt-5.4-mini","models":[{"id":"gpt-5.4-mini","label":"GPT-5.4 mini"}]}""",
+        )
+
+        assertEquals(
+            AssistantModels("gpt-5.4-mini", listOf(AssistantModel("gpt-5.4-mini", "GPT-5.4 mini"))),
+            dto.toDomain(),
+        )
+    }
+
+    @Test
+    fun question_withAModel_carriesIt() {
+        val request = "Fruit?".toAssistantRequestDto(model = "gpt-5.4", requestId = "id-1")
+
+        assertEquals(AssistantRequestDto(question = "Fruit?", requestId = "id-1", model = "gpt-5.4"), request)
+        val body = encodeDefaultsJson.encodeToString(AssistantRequestDto.serializer(), request)
+        assertEquals("gpt-5.4", Json.parseToJsonElement(body).jsonObject.getValue("model").jsonPrimitive.content)
+    }
+
+    @Test
+    fun question_withoutAModel_leavesItOutEvenWhenDefaultsAreEncoded() {
+        val request = "Fruit?".toAssistantRequestDto(requestId = "id-1")
+
+        assertNull(request.model)
+        val body = encodeDefaultsJson.encodeToString(AssistantRequestDto.serializer(), request)
+        assertTrue("model" !in Json.parseToJsonElement(body).jsonObject, body)
+    }
+
     private companion object {
         val GUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+        /** As the app's HttpClient encodes: with defaults. */
+        val encodeDefaultsJson = Json { encodeDefaults = true }
     }
 }
