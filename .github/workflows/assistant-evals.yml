@@ -34,12 +34,29 @@ on:
         type: choice
         default: both
         options: [both, golden, safety]
-      # Add a model here once it may be offered; with Foundry it also needs a deployment of that name.
+      # OpenAI chat models; with Foundry the pick also needs a deployment of that name. A model
+      # OpenAI has retired fails on its first call: take it off the list.
       model:
         description: Chat model to test
         type: choice
         default: default
-        options: [default, gpt-5.4-mini, gpt-5.4]
+        options:
+          - default
+          - gpt-5.4
+          - gpt-5.4-mini
+          - gpt-5.4-nano
+          - gpt-5.2
+          - gpt-5.1
+          - gpt-5
+          - gpt-5-mini
+          - gpt-5-nano
+          - gpt-4.1
+          - gpt-4.1-mini
+          - gpt-4.1-nano
+          - gpt-4o
+          - gpt-4o-mini
+          - o3
+          - o4-mini
 
 concurrency:
   group: assistant-evals-${{ github.ref }}
