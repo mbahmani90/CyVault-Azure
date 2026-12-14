@@ -23,6 +23,7 @@ flow is in [rag-flow-azure.svg](rag-flow-azure.svg).
     table and shows them under the answer. ✅
 11. **Feedback and prompt version**: like or dislike each answer; with a dislike, the user may
     share the chat for evals. Every answer records the prompt version that produced it. ✅
+12. **Model choice**: the user picks the chat model per question from a backend allowlist. ✅
 
 ## Step 1: Function stub
 
@@ -301,7 +302,7 @@ answers `503` and the screen says the assistant can't answer right now.
 
 **Not counted yet:** the embedding tokens of `search_balances`, and questions that fail midway.
 
-**Prices change:** update `assistantPricing` in `resources.bicep` and provision. On Foundry, use
+**Prices change:** update the model's `pricing` in `assistantModels` in `resources.bicep` and provision. On Foundry, use
 its own prices; with provisioned throughput the cost per answer is only an estimate.
 
 ## Step 11: Feedback and prompt version
@@ -319,7 +320,7 @@ gave it, so feedback can be compared per version. Diagram:
   version if given (unknown name → `ArgumentException`), else `Overrides[model]` (model or deployment
   name, as in `Assistant:Deployment`; empty for now), else `Default` (`v4`). Both live in code in
   `AssistantPrompts.cs`, so a change goes through review and the fingerprint test. `AssistantChat`
-  resolves once at start-up and returns the version with each reply.
+  resolves it per question for the chosen model (step 12) and returns the version with each reply.
 - **Evals:** `EVAL_PROMPT_VERSION` names a version to run; empty means the one the app would use for
   the chat model. Each result line has `promptVersion` next to `model`.
 - `PostAssistant` saves the reply's `PromptVersion` in the `assistantusage` row and returns that row's
@@ -355,6 +356,50 @@ plainly that it can't make transfers or other changes (s13).
 
 **Read a shared chat:** `AssistantFeedbackStore.ReadSharedChatAsync(oid, answerId)` decrypts it.
 The developer has Blob Data Contributor on the container and Crypto User on the vault for this.
+
+## Step 12: Model choice
+
+**What:** the app's user picks the chat model per question. The backend keeps an allowlist; the app
+sends only a model id, and the backend picks that model's client, prompt version and price.
+
+- **Allowlist** (`Assistant/AssistantModels.cs`), from app settings:
+  `Assistant__Models__{n}__Id`, `__Label`, `__Deployment` (defaults to the id) and
+  `__Pricing__InputPerMillion` / `__CachedInputPerMillion` / `__OutputPerMillion` (each defaults to
+  `Assistant__Pricing__*`), plus `Assistant__DefaultModel`. Without a list, the single
+  `Assistant__Deployment` is the list, as before. A default off the list, a duplicate id or an entry
+  without an id stops the Function at start-up.
+- **Bicep:** one array, `assistantModels` in `resources.bicep` (id, label, Foundry version and sku,
+  capacity, prices), drives both the Foundry deployments (`assistantModelDeployments`, one at a time
+  with `@batchSize(1)`; the embedding deployment waits for them) and the app settings. Models with no
+  `DataZoneStandard` deployment in Sweden Central, or retired there (`gpt-5.4-nano`, `gpt-5.2`, `o3`,
+  `o4-mini`), have `foundrySku: ''`: they're on the list only with `ASSISTANT_PROVIDER=openai`, so on
+  Foundry every request stays in the EU data zone. `Assistant__Deployment` and `Assistant__Pricing__*`
+  stay, set to the default model's.
+- **Program.cs** builds one `ChatClient` per allowed model on the same `OpenAIClient` (Foundry with
+  the Managed Identity, or the OpenAI key).
+- **`AssistantChat`** takes the clients by id; `AskAsync(model, …)` resolves the prompt for that
+  model (`AssistantPrompts.Resolve(model, forcedVersion)`) on every question. The evals pass their
+  one model and `EVAL_PROMPT_VERSION` as the forced version, as before.
+- **API:**
+  - `POST /api/me/assistant` takes an optional `model` (id). Missing or blank → the default. Not on
+    the list → `400` `{ "error": "unknown_model", "message": "model must be one of: …" }`. On the list
+    but without a client here (local runs) → `503`, as before.
+  - `GET /api/me/assistant/models`, same token and scope, returns
+    `{ "default": "gpt-5.4-mini", "models": [{ "id": "gpt-5.4", "label": "GPT-5.4" }, …] }`
+    (`AssistantModelsMapper`; never deployments or prices).
+- **Usage, cost, feedback:** the usage row's `Model` is now the chosen id (before: the dated name the
+  API returned, such as `gpt-5.4-mini-2026-03-17`), and the cost uses that model's prices. Feedback
+  copies both from the row. The log line of each answer also has the API's model name.
+- **Reasoning models** (`o3`, `o4-mini`, the gpt-5 family): the loop sets only tools and, on the last
+  round, `tool_choice: none`; no temperature or token limit, so nothing they reject. A test pins this.
+  One model call still has a 30-second network timeout, which a slow reasoning model may hit (`504`).
+- **Prices** are OpenAI's list prices per model in `assistantModels`; check them against the current
+  price page before relying on the costs.
+
+**Deploy:** `azd provision` (new deployments and app settings), then `azd deploy`. On Foundry, each
+model needs `DataZoneStandard` quota in Sweden Central.
+
+**Checked:** `dotnet test` (API and eval checks), `az bicep build`. Not provisioned.
 
 ## Stopgap: the OpenAI API while Foundry is blocked
 

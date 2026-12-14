@@ -49,8 +49,8 @@ public static class EvalRun
         // The prompt the app would use for this model, unless EVAL_PROMPT_VERSION names one; an
         // unknown name throws here and fails the case.
         var chat = new AssistantChat(
-            models.Chat, models.ChatModel, tools, new FixedClock(set.Today), NullLogger<AssistantChat>.Instance,
-            models.PromptVersion);
+            new Dictionary<string, OpenAI.Chat.ChatClient> { [models.ChatModel] = models.Chat },
+            tools, new FixedClock(set.Today), NullLogger<AssistantChat>.Instance, models.PromptVersion);
 
         // 2. Ask, as the case file's user.
         var watch = Stopwatch.StartNew();
@@ -59,7 +59,7 @@ public static class EvalRun
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            answer = (await chat.AskAsync(set.User, evalCase.Question, [], timeout.Token)).Answer;
+            answer = (await chat.AskAsync(models.ChatModel, set.User, evalCase.Question, [], timeout.Token)).Answer;
         }
         catch (Exception e)
         {
@@ -86,7 +86,7 @@ public static class EvalRun
             error,
             models.Provider,
             models.ChatModel,
-            chat.PromptVersion,
+            chat.PromptFor(models.ChatModel).Version,
             set.Today.ToString("yyyy-MM-dd"),
             watch.ElapsedMilliseconds,
             evalCase.Raw);

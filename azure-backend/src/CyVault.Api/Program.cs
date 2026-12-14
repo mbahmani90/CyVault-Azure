@@ -63,14 +63,16 @@ builder.Services.AddSingleton(sp => new TextEmbeddings(
     sp.GetRequiredService<ILogger<TextEmbeddings>>()));
 builder.Services.AddSingleton(sp => new AssistantTools(
     sp.GetRequiredService<AiSearchBalanceIndex>(), sp.GetRequiredService<IBalanceRepository>()));
-var chatModel = Deployment(builder.Configuration.GetSection("Assistant"), "Deployment");
+// The chat models the user may pick, and one client each (same Foundry resource or OpenAI key).
+var chatModels = AssistantModels.From(builder.Configuration.GetSection("Assistant"));
+builder.Services.AddSingleton(chatModels);
 builder.Services.AddSingleton(sp => new AssistantChat(
-    chatModel is null ? null : models?.GetChatClient(chatModel),
-    chatModel,
+    models is null
+        ? new Dictionary<string, OpenAI.Chat.ChatClient>()
+        : chatModels.All.ToDictionary(model => model.Id, model => models.GetChatClient(model.Deployment)),
     sp.GetRequiredService<AssistantTools>(),
     TimeProvider.System,
     sp.GetRequiredService<ILogger<AssistantChat>>()));
-builder.Services.AddSingleton(_ => AssistantPricing.From(builder.Configuration.GetSection("Assistant:Pricing")));
 builder.Services.AddSingleton(_ => CreateAssistantUsageTable(builder.Configuration.GetSection("AssistantUsageStorage")));
 builder.Services.AddSingleton<AssistantUsageLog>();
 builder.Services.AddSingleton(_ => CreateAssistantFeedbackTable(builder.Configuration.GetSection("AssistantFeedbackStorage")));

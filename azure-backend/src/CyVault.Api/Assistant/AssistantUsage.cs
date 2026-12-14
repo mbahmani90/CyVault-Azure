@@ -29,7 +29,7 @@ public sealed record AssistantUsage(
         OutputTokens + outputTokens);
 }
 
-/// <summary>What the chat model charges per million tokens, from Assistant:Pricing in the settings.</summary>
+/// <summary>What one chat model charges per million tokens, from Assistant:Models:{n}:Pricing (else Assistant:Pricing) in the settings.</summary>
 public sealed record AssistantPricing(
     string Currency, decimal InputPerMillion, decimal CachedInputPerMillion, decimal OutputPerMillion)
 {
@@ -45,17 +45,23 @@ public sealed record AssistantPricing(
                 + usage.OutputTokens * OutputPerMillion) / 1_000_000m;
     }
 
-    public static AssistantPricing From(IConfigurationSection config)
+    /// <summary>
+    /// The prices in <paramref name="config"/> (Currency, InputPerMillion, CachedInputPerMillion,
+    /// OutputPerMillion); each one missing there is taken from <paramref name="fallback"/>, else 0.
+    /// </summary>
+    public static AssistantPricing From(IConfigurationSection config, AssistantPricing? fallback = null)
     {
-        static decimal Price(IConfigurationSection section, string key) =>
+        fallback ??= Unset;
+
+        static decimal Price(IConfigurationSection section, string key, decimal otherwise) =>
             decimal.TryParse(section[key], System.Globalization.NumberStyles.Number,
-                System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0;
+                System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : otherwise;
 
         return new AssistantPricing(
-            string.IsNullOrEmpty(config["Currency"]) ? Unset.Currency : config["Currency"]!,
-            Price(config, "InputPerMillion"),
-            Price(config, "CachedInputPerMillion"),
-            Price(config, "OutputPerMillion"));
+            string.IsNullOrEmpty(config["Currency"]) ? fallback.Currency : config["Currency"]!,
+            Price(config, "InputPerMillion", fallback.InputPerMillion),
+            Price(config, "CachedInputPerMillion", fallback.CachedInputPerMillion),
+            Price(config, "OutputPerMillion", fallback.OutputPerMillion));
     }
 }
 
