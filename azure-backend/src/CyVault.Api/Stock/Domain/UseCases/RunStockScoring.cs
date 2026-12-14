@@ -6,12 +6,14 @@ namespace CyVault.Api.Stock.Domain.UseCases;
 /// One nightly run: for every stock, fetch its price, measures and recent headlines, label the new
 /// headlines, then score all stocks together and save the day's rows. Old headlines are deleted at
 /// the end; the daily rows are kept. A stock that fails is skipped, never the whole run, except when
-/// the data source refuses the key.
+/// the data source refuses the key. Last, the ECB's exchange rates are saved for the stock agent's
+/// illustrate_allocation; a failure there is logged and never fails the run.
 /// </summary>
 public sealed class RunStockScoring(
     IStockDataSource source,
     IStockStore store,
     INewsLabeller labeller,
+    IFxRateSource fxRates,
     TimeProvider clock,
     ILogger<RunStockScoring> logger)
 {
@@ -70,7 +72,25 @@ public sealed class RunStockScoring(
         await store.SaveDaysAsync(days, cancellationToken);
 
         var deleted = await store.DeleteNewsBeforeAsync(today.AddDays(-NewsRetentionDays), cancellationToken);
-        return new StockScoringSummary(days.Count, skipped, labelled, tokens, deleted);
+        var fxSaved = await SaveFxRatesAsync(cancellationToken);
+        return new StockScoringSummary(days.Count, skipped, labelled, tokens, deleted, FxRatesSaved: fxSaved);
+    }
+
+    /// <summary>Fetches and saves the latest exchange rates; false (and a warning) when that fails, keeping the old ones.</summary>
+    private async Task<bool> SaveFxRatesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var rates = await fxRates.GetLatestAsync(cancellationToken);
+            await store.SaveFxRatesAsync(rates, cancellationToken);
+            logger.LogInformation("Saved {Count} exchange rates of {Date}", rates.PerEuro.Count, rates.Date);
+            return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Couldn't save tonight's exchange rates; the stock agent keeps the last saved ones");
+            return false;
+        }
     }
 
     private async Task<(StockListing Listing, StockScoringInput Input, int Labelled, int Tokens)?> FetchAsync(

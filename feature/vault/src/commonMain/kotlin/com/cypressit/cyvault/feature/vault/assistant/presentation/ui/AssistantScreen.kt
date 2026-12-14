@@ -113,6 +113,7 @@ import cyvault.vault.generated.resources.assistant_share_title
 import cyvault.vault.generated.resources.assistant_suggestion_car
 import cyvault.vault.generated.resources.assistant_suggestion_fruit
 import cyvault.vault.generated.resources.assistant_suggestion_income
+import cyvault.vault.generated.resources.assistant_terms
 import cyvault.vault.generated.resources.assistant_thinking
 import cyvault.vault.generated.resources.assistant_title
 import org.jetbrains.compose.resources.StringResource
@@ -130,6 +131,7 @@ private val Suggestions: List<StringResource> = listOf(
 @Composable
 internal fun AssistantRoute(
     onNavigateBack: () -> Unit,
+    onOpenTerms: () -> Unit,
     viewModel: AssistantViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -157,6 +159,7 @@ internal fun AssistantRoute(
                 AssistantEffect.ModelSaveFailed -> snackbarHostState.showSnackbar(
                     getString(Res.string.assistant_error_model_save_failed),
                 )
+                AssistantEffect.OpenTerms -> onOpenTerms()
             }
         }
     }
@@ -238,29 +241,14 @@ private fun ModelDialog(picker: ModelPickerState, onIntent: (AssistantIntent) ->
         onDismissRequest = { onIntent(AssistantIntent.DismissDialog) },
         title = { Text(stringResource(Res.string.assistant_model_dialog_title)) },
         text = {
-            when {
-                picker.isLoading -> Column(modifier = Modifier.testTag(AssistantTags.MODEL_LOADING)) {
-                    Text(
-                        text = stringResource(Res.string.assistant_model_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Column {
+                ModelPickerContent(picker = picker, onIntent = onIntent)
+                TextButton(
+                    onClick = { onIntent(AssistantIntent.TermsClicked) },
+                    modifier = Modifier.padding(top = 8.dp).testTag(AssistantTags.TERMS_BUTTON),
+                ) {
+                    Text(stringResource(Res.string.assistant_terms))
                 }
-                picker.hasError -> Column {
-                    Text(
-                        text = stringResource(Res.string.assistant_model_load_failed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag(AssistantTags.MODEL_ERROR),
-                    )
-                    TextButton(
-                        onClick = { onIntent(AssistantIntent.RetryModels) },
-                        modifier = Modifier.testTag(AssistantTags.MODEL_RETRY),
-                    ) {
-                        Text(stringResource(Res.string.assistant_model_retry))
-                    }
-                }
-                else -> ModelDropdown(picker = picker, onIntent = onIntent)
             }
         },
         confirmButton = {
@@ -282,6 +270,35 @@ private fun ModelDialog(picker: ModelPickerState, onIntent: (AssistantIntent) ->
         },
         modifier = Modifier.testTag(AssistantTags.MODEL_DIALOG),
     )
+}
+
+/** The dialog's model part: loading, the error with a retry, or the dropdown. */
+@Composable
+private fun ModelPickerContent(picker: ModelPickerState, onIntent: (AssistantIntent) -> Unit) {
+    when {
+        picker.isLoading -> Column(modifier = Modifier.testTag(AssistantTags.MODEL_LOADING)) {
+            Text(
+                text = stringResource(Res.string.assistant_model_loading),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        picker.hasError -> Column {
+            Text(
+                text = stringResource(Res.string.assistant_model_load_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag(AssistantTags.MODEL_ERROR),
+            )
+            TextButton(
+                onClick = { onIntent(AssistantIntent.RetryModels) },
+                modifier = Modifier.testTag(AssistantTags.MODEL_RETRY),
+            ) {
+                Text(stringResource(Res.string.assistant_model_retry))
+            }
+        }
+        else -> ModelDropdown(picker = picker, onIntent = onIntent)
+    }
 }
 
 /** The models by label, showing the one picked; the model in use is named small under it. */

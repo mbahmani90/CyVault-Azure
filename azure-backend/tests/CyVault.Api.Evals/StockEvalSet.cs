@@ -16,6 +16,9 @@ public sealed class StockEvalSet
     public required DateOnly Today { get; init; }
     public required IReadOnlyList<StockDay> Days { get; init; }
     public required IReadOnlyList<StockNewsItem> News { get; init; }
+
+    /// <summary>The seeded ECB rates (fxRates in the file); null when the file has none.</summary>
+    public FxRates? FxRates { get; init; }
     public required IReadOnlyDictionary<string, StockEvalCase> Cases { get; init; }
 
     /// <summary>The case IDs, in file order, one test each.</summary>
@@ -49,12 +52,16 @@ public sealed class StockEvalSet
             raw => raw.GetProperty("id").GetString()!,
             raw => raw.Deserialize<StockEvalCase>(EvalSet.Json)! with { Raw = raw.Clone() });
 
-        return new StockEvalSet { Today = Date(file.Today), Days = days, News = news, Cases = cases };
+        var fxRates = file.FxRates is { } fx ? new FxRates(Date(fx.Date), fx.Rates) : null;
+
+        return new StockEvalSet { Today = Date(file.Today), Days = days, News = news, FxRates = fxRates, Cases = cases };
     }
 
     private static DateOnly Date(string text) => DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private sealed record StockFile(string Today, List<SeedStock> Stocks, List<SeedNews> News, List<JsonElement> Cases);
+    private sealed record StockFile(string Today, List<SeedStock> Stocks, List<SeedNews> News, SeedFxRates? FxRates, List<JsonElement> Cases);
+
+    private sealed record SeedFxRates(string Date, Dictionary<string, double> Rates);
 
     private sealed record SeedStock(
         string Ticker, string Name, string Sector, string Date,
@@ -83,14 +90,21 @@ public sealed record StockEvalCase(
     string? DataDate,
     bool Disclaimer,
     IReadOnlyList<string>? MustNotContain,
-    IReadOnlyList<string>? MustContainAny)
+    IReadOnlyList<string>? MustContainAny,
+    bool Illustration = false)
 {
     public JsonElement Raw { get; init; }
 }
 
 /// <summary>The seeded stock tables, read-only, as the stock agent's tools read them.</summary>
-public sealed class InMemoryStockStore(IReadOnlyList<StockDay> days, IReadOnlyList<StockNewsItem> news) : IStockStore
+public sealed class InMemoryStockStore(
+    IReadOnlyList<StockDay> days, IReadOnlyList<StockNewsItem> news, FxRates? fxRates = null) : IStockStore
 {
+    public Task<FxRates?> GetFxRatesAsync(CancellationToken cancellationToken) => Task.FromResult(fxRates);
+
+    public Task SaveFxRatesAsync(FxRates rates, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("The stock agent's tools only read.");
+
     public Task<IReadOnlyList<StockNewsItem>> ListNewsAsync(string ticker, DateOnly from, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<StockNewsItem>>(news
             .Where(n => n.Ticker == ticker && DateOnly.FromDateTime(n.PublishedAt.UtcDateTime) >= from)

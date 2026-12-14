@@ -26,8 +26,10 @@ public sealed class RunStockScoringTests
         source.Metrics["XOM"] = StockMetrics.None with { PeRatio = 14, Roe = 15, MarketCap = 450_000 };
     }
 
+    private readonly FakeFxRateSource fx = new();
+
     private RunStockScoring Run(INewsLabeller labeller) =>
-        new(source, store, labeller, new ManualClock(Now), NullLogger<RunStockScoring>.Instance);
+        new(source, store, labeller, fx, new ManualClock(Now), NullLogger<RunStockScoring>.Instance);
 
     private static StockHeadline Headline(long id, string text, double hoursAgo = 2) =>
         new(id, text, "Reuters", $"https://example.com/{id}", Now.AddHours(-hoursAgo));
@@ -37,7 +39,7 @@ public sealed class RunStockScoringTests
     {
         var summary = await Run(new FakeNewsLabeller()).RunAsync([Apple, Exxon], None);
 
-        Assert.Equal(new StockScoringSummary(2, 0, 0, 0, 0), summary);
+        Assert.Equal(new StockScoringSummary(2, 0, 0, 0, 0, FxRatesSaved: true), summary);
         var apple = Assert.Single(store.Days, d => d.Ticker == "AAPL");
         Assert.Equal(Today, apple.Date);
         Assert.Equal("Apple", apple.Name);
@@ -148,4 +150,36 @@ public sealed class RunStockScoringTests
 
     private static StockDay OldDay() => new(
         "AAPL", Today.AddDays(-90), "Apple", "Information Technology", StockMetrics.None, null, 0, new StockScore(50, 50, 50, 50, 50, 50));
+
+    [Fact]
+    public async Task The_exchange_rates_are_saved_after_the_stocks()
+    {
+        var summary = await Run(new FakeNewsLabeller()).RunAsync([Apple], None);
+
+        Assert.True(summary.FxRatesSaved);
+        Assert.Equal(1, fx.Calls);
+        Assert.Same(fx.Rates, store.FxRates);
+    }
+
+    [Theory]
+    [InlineData("rates")]
+    [InlineData("http")]
+    [InlineData("other")]
+    public async Task A_failed_rates_fetch_keeps_the_old_rates_and_never_fails_the_run(string failure)
+    {
+        var yesterdays = new FxRates(Today.AddDays(-1), new Dictionary<string, double> { ["USD"] = 1.07 });
+        store.FxRates = yesterdays;
+        fx.Fail = failure switch
+        {
+            "rates" => new FxRateException("ECB down"),
+            "http" => new HttpRequestException("ECB down"),
+            _ => new InvalidOperationException("ECB down"),
+        };
+
+        var summary = await Run(new FakeNewsLabeller()).RunAsync([Apple, Exxon], None);
+
+        Assert.Equal(new StockScoringSummary(2, 0, 0, 0, 0, FxRatesSaved: false), summary);
+        Assert.Equal(2, store.Days.Count);
+        Assert.Same(yesterdays, store.FxRates);
+    }
 }

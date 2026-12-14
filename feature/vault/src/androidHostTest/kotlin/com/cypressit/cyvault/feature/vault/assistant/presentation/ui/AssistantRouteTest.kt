@@ -37,6 +37,8 @@ import kotlin.time.Duration.Companion.seconds
 @RunWith(RobolectricTestRunner::class)
 class AssistantRouteTest {
 
+    private var termsOpened = 0
+
     private fun ComposeUiTest.showRoute(repository: FakeAssistantRepository) {
         // Built outside setContent: a ViewModel constructed in a composable is a lint error.
         val viewModel = AssistantViewModel(
@@ -47,7 +49,7 @@ class AssistantRouteTest {
         )
         setContent {
             CyTheme(darkTheme = false) {
-                AssistantRoute(onNavigateBack = {}, viewModel = viewModel)
+                AssistantRoute(onNavigateBack = {}, onOpenTerms = { termsOpened++ }, viewModel = viewModel)
             }
         }
     }
@@ -185,5 +187,17 @@ class AssistantRouteTest {
         onNodeWithTag(AssistantTags.SHARE_DECLINE).performClick()
 
         awaitText("Couldn't save your feedback. Try again.")
+    }
+
+    @Test
+    fun settingsTerms_closesTheDialogAndOpensTheTerms() = runComposeUiTest {
+        showRoute(FakeAssistantRepository())
+
+        onNodeWithTag(AssistantTags.SETTINGS_BUTTON).performClick()
+        onNodeWithTag(AssistantTags.TERMS_BUTTON).performClick()
+        waitForIdle()
+
+        assertEquals(1, termsOpened)
+        onNodeWithTag(AssistantTags.MODEL_DIALOG).assertDoesNotExist()
     }
 }

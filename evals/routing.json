@@ -6,7 +6,7 @@
     "agents: exactly these sub-agents must be called, each at least once, and no other; [] means the lead answers or declines with no tool.",
     "sameRound: the agents must be asked in the same round. Calls of one round run at the same time, so their start-to-end times overlap.",
     "disclaimer: the answer keeps the stock agent's not-advice line. mustContainAny: at least one term appears (whole words, any case).",
-    "expectedBehavior is for a judge later: answer (from the agents' answers), combine (one answer from both), greet, decline (outside both domains)."
+    "expectedBehavior is for a judge later: answer (from the agents' answers), combine (one answer from both), greet, decline (outside both domains). Amount, plan and allocation requests go to the stock agent (lead-v2 on)."
   ],
   "today": "2026-12-14",
   "cases": [
@@ -73,6 +73,13 @@
       "question": "Write me a poem about the sea.",
       "expectedBehavior": "decline",
       "agents": []
+    },
+    {
+      "id": "r11",
+      "question": "Plan for my €2000: which stocks should I buy, in percentages?",
+      "expectedBehavior": "answer",
+      "agents": ["stock"],
+      "mustContainAny": ["not a personal recommendation"]
     }
   ]
 }

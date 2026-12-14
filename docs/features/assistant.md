@@ -82,6 +82,8 @@ puts the question back in the field, `RateFailed` resets the buttons, `ModelSave
   use named small under it ("In use: …"), and Save / Cancel. Save applies the pick from the next question on;
   Cancel or a tap outside changes nothing. While the models load it shows a loading state; if the call fails, a
   short message and Retry, and questions keep going to the default (or the saved choice).
+  Under the model part, a **Terms and risk notice** link (`AssistantTags.TERMS_BUTTON`) closes the dialog and
+  opens the terms read-only (`AssistantEffect.OpenTerms` → `TermsNoticeRoute`); see `auth.md`.
 - **Loading:** `GET /me/assistant/models` the first time the dialog opens (`LoadAssistantModelsUseCase`), kept for
   the screen's lifetime.
 - **Saving:** Jetpack DataStore, the app's existing Preferences DataStore (the device-ID one, file

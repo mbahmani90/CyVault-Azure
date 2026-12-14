@@ -70,6 +70,13 @@ class Rows(unittest.TestCase):
         self.assertEqual(score.STOCK_BEHAVIORS["stale"], row["expected"])
         self.assertEqual(STOCK["context"], row["context"])
 
+    def test_an_allocation_row_describes_the_illustration(self):
+        row = score.stock_row({**STOCK, "id": "k11", "case": {"expectedBehavior": "illustrate"}})
+
+        self.assertEqual(score.STOCK_BEHAVIORS["illustrate"], row["expected"])
+        self.assertIn("not a personal recommendation", row["expected"])
+        self.assertIn("EUR or USD", score.STOCK_BEHAVIORS["askCurrency"])
+
     def test_every_stock_case_has_a_described_behavior(self):
         cases = json.loads((Path(score.__file__).parent / "stock.json").read_text(encoding="utf-8"))["cases"]
 

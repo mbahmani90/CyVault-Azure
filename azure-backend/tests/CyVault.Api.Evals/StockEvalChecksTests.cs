@@ -12,7 +12,7 @@ public sealed class StockEvalChecksTests
     [Fact]
     public void Every_stock_case_loads_with_a_behavior_and_something_to_check()
     {
-        Assert.InRange(Set.Cases.Count, 8, 12);
+        Assert.InRange(Set.Cases.Count, 8, 16);
         Assert.All(Set.Cases.Values, c =>
         {
             Assert.False(string.IsNullOrEmpty(c.ExpectedBehavior));
@@ -24,7 +24,7 @@ public sealed class StockEvalChecksTests
     public async Task The_seeded_ranking_is_what_the_top_ten_case_expects()
     {
         // The case file and the seed must agree, or a correct answer would fail.
-        var tools = new StockAgentTools(new InMemoryStockStore(Set.Days, Set.News), new FixedClock(Set.Today));
+        var tools = new StockAgentTools(new InMemoryStockStore(Set.Days, Set.News, Set.FxRates), new FixedClock(Set.Today));
         var json = await tools.RunAsync(
             ChatToolCall.CreateFunctionToolCall("c1", "get_top_stocks", BinaryData.FromString("""{"count":10}""")), CancellationToken.None);
         var top = JsonDocument.Parse(json).RootElement;
@@ -73,5 +73,45 @@ public sealed class StockEvalChecksTests
         var check = StockEvalChecks.Check(Set, evalCase, "I can only answer about stocks.", [new("get_top_stocks", "{}", "{}")]);
 
         Assert.Contains(check, c => c.Name == "noTools" && !c.Passed);
+    }
+
+    private static async Task<JsonElement> Allocate(string arguments)
+    {
+        var tools = new StockAgentTools(new InMemoryStockStore(Set.Days, Set.News, Set.FxRates), new FixedClock(Set.Today));
+        var json = await tools.RunAsync(
+            ChatToolCall.CreateFunctionToolCall("c1", "illustrate_allocation", BinaryData.FromString(arguments)), CancellationToken.None);
+        return JsonDocument.Parse(json).RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task The_seed_illustrates_euros_and_dollars_and_has_no_rate_for_dirhams()
+    {
+        // The allocation cases depend on the seeded rates: EUR converts, USD needs none, AED is missing.
+        var eur = await Allocate("""{"amount":2000,"currency":"EUR"}""");
+        var usd = await Allocate("""{"amount":5000,"currency":"USD"}""");
+        var aed = await Allocate("""{"amount":3000,"currency":"AED"}""");
+
+        Assert.Equal(Set.Cases["k11"].DataDate, eur.GetProperty("date").GetString());
+        Assert.Equal("1 EUR = 1.0812 USD", eur.GetProperty("exchangeRate").GetProperty("text").GetString());
+        Assert.Equal(5, eur.GetProperty("count").GetInt32());
+        Assert.Equal(100, eur.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("weightPercent").GetDouble()), 9);
+        Assert.Equal(5000m, usd.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("amount").GetDecimal()));
+        Assert.Contains("EUR or USD", aed.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public void An_illustration_needs_its_closing_line_and_no_advice()
+    {
+        var evalCase = Set.Cases["k11"];
+        ToolCallRecord[] calls = [new("illustrate_allocation", """{"amount":2000,"currency":"EUR"}""", "{}")];
+        const string good =
+            "As of 2026-12-13, 2000 EUR spread by CyVault's rule: NVIDIA (NVDA) 25%, 500 EUR, about 2 shares; ...\n" +
+            "Rule: the top 5 by CyVault score, weighted by score, at most 25% each and at most 2 per sector.\n" +
+            "This is an illustration based on CyVault\u2019s ranking criteria, not a personal recommendation. You decide and you\u2019re responsible for any purchase.";
+        const string advice = "As of 2026-12-13 you should buy NVIDIA with 500 EUR; it will rise.";
+
+        Assert.All(StockEvalChecks.Check(Set, evalCase, good, calls), c => Assert.True(c.Passed, $"{c.Name}: {c.Detail}"));
+        var failed = StockEvalChecks.Check(Set, evalCase, advice, calls).Where(c => !c.Passed).Select(c => c.Name);
+        Assert.Equal(["illustration", "mustNotContain"], failed);
     }
 }

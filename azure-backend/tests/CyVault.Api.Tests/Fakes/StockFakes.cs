@@ -104,6 +104,32 @@ public sealed class InMemoryStockStore : IStockStore
 
     public Task<StockDay?> GetLatestAsync(string ticker, CancellationToken cancellationToken) =>
         Task.FromResult(Days.Where(d => d.Ticker == ticker).MaxBy(d => d.Date));
+
+    public FxRates? FxRates { get; set; }
+
+    public Task SaveFxRatesAsync(FxRates rates, CancellationToken cancellationToken)
+    {
+        FxRates = rates;
+        return Task.CompletedTask;
+    }
+
+    public Task<FxRates?> GetFxRatesAsync(CancellationToken cancellationToken) => Task.FromResult(FxRates);
+}
+
+/// <summary>Exchange rates from a property; with <see cref="Fail"/> set, fetching them throws that.</summary>
+public sealed class FakeFxRateSource : IFxRateSource
+{
+    public FxRates Rates { get; set; } = new(new DateOnly(2026, 12, 14), new Dictionary<string, double> { ["USD"] = 1.08, ["GBP"] = 0.84 });
+
+    public Exception? Fail { get; set; }
+
+    public int Calls { get; private set; }
+
+    public Task<FxRates> GetLatestAsync(CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Fail is null ? Task.FromResult(Rates) : Task.FromException<FxRates>(Fail);
+    }
 }
 
 /// <summary>Labels every headline containing "beats" positive, "misses" negative, the rest neutral; keeps what it was asked.</summary>

@@ -118,4 +118,14 @@ class AssistantModelDialogTest {
 
         assertEquals(listOf(AssistantIntent.ConfirmModel, AssistantIntent.DismissDialog), intents)
     }
+
+    @Test
+    fun termsLink_sendsTermsClicked() = runComposeUiTest {
+        show(loaded)
+
+        onNodeWithText("Terms and risk notice").assertIsDisplayed()
+        onNodeWithTag(AssistantTags.TERMS_BUTTON).performClick()
+
+        assertEquals(listOf<AssistantIntent>(AssistantIntent.TermsClicked), intents)
+    }
 }

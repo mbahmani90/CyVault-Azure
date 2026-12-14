@@ -123,7 +123,7 @@ public sealed class AssistantFunctionsTests : IAsyncLifetime
         var agents = JsonDocument.Parse(row.Agents).RootElement.EnumerateArray().ToList();
         Assert.Equal(["lead", "accounts"], agents.Select(a => a.GetProperty("agent").GetString()));
         Assert.Equal(["gpt-5.4", "gpt-5.4-mini"], agents.Select(a => a.GetProperty("model").GetString()));
-        Assert.Equal(["lead-v1", "accounts-v1"], agents.Select(a => a.GetProperty("promptVersion").GetString()));
+        Assert.Equal([AssistantPrompts.Default, "accounts-v1"], agents.Select(a => a.GetProperty("promptVersion").GetString()));
         Assert.Equal(["0.008", "0.0024"], agents.Select(a => a.GetProperty("cost").GetString()));
     }
 

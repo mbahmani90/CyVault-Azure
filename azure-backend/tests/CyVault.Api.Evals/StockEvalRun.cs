@@ -19,7 +19,7 @@ public static class StockEvalRun
 
         // 1. Seed.
         var clock = new FixedClock(set.Today);
-        var tools = new RecordingStockToolRunner(new StockAgentTools(new InMemoryStockStore(set.Days, set.News), clock));
+        var tools = new RecordingStockToolRunner(new StockAgentTools(new InMemoryStockStore(set.Days, set.News, set.FxRates), clock));
         var agent = new StockAgent(models.Chat, models.ChatModel, tools, clock, NullLogger<StockAgent>.Instance);
 
         // 2. Ask.

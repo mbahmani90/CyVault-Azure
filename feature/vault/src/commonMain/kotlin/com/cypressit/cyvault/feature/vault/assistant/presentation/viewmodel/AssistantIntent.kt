@@ -35,4 +35,7 @@ sealed interface AssistantIntent {
 
     /** The dialog's retry after the models failed to load. */
     data object RetryModels : AssistantIntent
+
+    /** The dialog's "Terms and risk notice" link: closes the dialog and opens the terms to read. */
+    data object TermsClicked : AssistantIntent
 }

@@ -81,6 +81,7 @@ public sealed class AssistantUsageTests
         var expected = new Dictionary<string, string>
         {
             ["lead-v1"] = "64056b4e16e9a7c50e6fa97f0de351b497dab7bf44d0b0835cd6ec766e00a011",
+            ["lead-v2"] = "7981b4ffd73a8ec759eab4e49f95e94ebbded958f6f16e5f4ad82e41ddca5f26",
         };
 
         Assert.Equal(

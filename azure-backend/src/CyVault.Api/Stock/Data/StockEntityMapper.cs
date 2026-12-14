@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using CyVault.Api.Stock.Domain;
 
 namespace CyVault.Api.Stock.Data;
@@ -80,4 +81,14 @@ public static class StockEntityMapper
 
     public static StockNewsItem ToDomain(StockNewsEntity entity) => new(
         entity.PartitionKey, entity.NewsId, entity.Headline, entity.Source, entity.Url, entity.PublishedAt, entity.Label);
+
+    public static StockFxEntity ToEntity(FxRates rates) => new()
+    {
+        Date = DateKey(rates.Date),
+        Rates = JsonSerializer.Serialize(rates.PerEuro.OrderBy(r => r.Key, StringComparer.Ordinal).ToDictionary()),
+    };
+
+    public static FxRates ToDomain(StockFxEntity entity) => new(
+        DateOnly.ParseExact(entity.Date, DateFormat, CultureInfo.InvariantCulture),
+        JsonSerializer.Deserialize<Dictionary<string, double>>(entity.Rates) ?? []);
 }

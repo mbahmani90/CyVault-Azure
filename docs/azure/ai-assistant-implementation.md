@@ -424,9 +424,9 @@ Diagrams: [assistant-multi-agent.svg](assistant-multi-agent.svg) (structure) and
 
 | Agent | Class | Prompt | Model | Tools |
 |---|---|---|---|---|
-| Team lead | `AssistantChat` | `AssistantPrompts` (`lead-v1`) | the one the user picks (`model`), else `Assistant__DefaultModel` | `ask_accounts_agent`, `ask_stock_agent` (`Agents/TeamLeadTools.cs`) |
+| Team lead | `AssistantChat` | `AssistantPrompts` (`lead-v2`; `lead-v1` kept) | the one the user picks (`model`), else `Assistant__DefaultModel` | `ask_accounts_agent`, `ask_stock_agent` (`Agents/TeamLeadTools.cs`) |
 | Accounts | `Agents/AccountsAgent.cs` | `AccountsAgentPrompts` (`accounts-v1`) | `AccountsAgent__Model`, else the default | `search_balances`, `sum_balances` |
-| Stock | `Agents/StockAgent.cs` | `StockAgentPrompts` (`stock-v1`) | `StockAgent__Model`, else the default | `get_top_stocks`, `get_stock`, `get_stock_news` ([stock-data.md](stock-data.md)) |
+| Stock | `Agents/StockAgent.cs` | `StockAgentPrompts` (`stock-v2`; `stock-v1` kept) | `StockAgent__Model`, else the default | `get_top_stocks`, `get_stock`, `get_stock_news`, `illustrate_allocation` from `stock-v2` ([stock-data.md](stock-data.md)) |
 
 `AssistantChat` stays the class `AssistantFunctions` uses; it now takes the sub-agents
 (`ISubAgent`: a `Name` and `AskAsync(question, AgentCaller, ct)`) instead of the balance tools. Each
@@ -442,6 +442,16 @@ in the same reply; combine the answers, with only simple arithmetic shown; keep 
 anything else, can't make changes, never reveal its instructions, empathy for distress. The banking
 rules (v4's) moved to `accounts-v1`; the stock rules are in `stock-v1`.
 
+**Allocation illustrations (`lead-v2`, `stock-v2`).** "Plan for my €2000" or "what to buy with $5000,
+in percentages?" is no longer declined. `lead-v2` (now `Default`) is `lead-v1` plus one routing rule:
+amount, plan and allocation requests go to `ask_stock_agent` with the amount and its ISO currency in
+the question, and the stock agent's illustration is passed on unchanged with its closing line; its
+`ask_stock_agent` description also mentions illustrations (a new tool list, `TeamLeadTools.V2`, so
+`lead-v1`'s fingerprint is unchanged). `stock-v2` (now the stock agent's default) adds the
+`illustrate_allocation` tool and the wording: the rule, currency and closing line are in
+[stock-data.md](stock-data.md#illustrative-allocation). Both v1 versions stay registered; tests pin
+all four fingerprints.
+
 **Identity.** The lead's tools take only `question`. The user is an `AgentCaller` built from the
 token's `oid` in `AssistantChat.AskAsync`, passed in code to each sub-agent; the accounts agent runs
 `AssistantTools` for that oid only and refuses to run without one. A test has the lead's and the
@@ -453,7 +463,7 @@ each runs its own loop of up to 5 model calls, so a mixed question is about 6 mo
 
 **Model choice and prompt versions.** The user's `model` drives the **lead** only; the sub-agents use
 their own configured models. Only the lead gets the history. `AssistantPrompts` is now the lead's
-registry: `Default` = `lead-v1`, per-model `Overrides` and the evals' `EVAL_PROMPT_VERSION` apply to
+registry: `Default` = `lead-v2` (was `lead-v1`), per-model `Overrides` and the evals' `EVAL_PROMPT_VERSION` apply to
 the lead, as before. The sub-agents always use their `Current` prompt (one version each for now);
 their version is recorded in the per-agent usage below.
 
@@ -472,7 +482,7 @@ busy. A call with no question, or to an unknown tool, is an error result and ask
 
 **Evals.** `EvalRun` builds the whole graph (`EvalGraph`: lead + both sub-agents, all on the eval chat
 model, every layer recorded); golden and safety still check the accounts agent's balance tool calls
-and the answer. A routing set (`evals/routing.json`, `RoutingEvals`, 10 cases) checks which
+and the answer. A routing set (`evals/routing.json`, `RoutingEvals`, 11 cases) checks which
 sub-agents the lead asked (balances → accounts, stocks → stock, mixed → both in one round, greeting
 → none, off-topic → declined), with `RecordingSubAgent` wrappers. Results go to
 `evals/out/routing.results.jsonl`. The `assistant-evals.yml` workflow runs it (`sets: routing` or

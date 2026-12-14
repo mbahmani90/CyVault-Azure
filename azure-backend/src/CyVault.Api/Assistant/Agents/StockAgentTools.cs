@@ -18,6 +18,8 @@ public interface IStockToolRunner
 /// The stock agent's tools. They only read the nightly scoring's tables (docs/azure/stock-data.md):
 /// market data, the same for every user, so no tool takes or needs a user. Results are compact JSON
 /// with rounded numbers; measures the data source didn't have are left out, never sent as 0.
+/// illustrate_allocation computes every number of an illustration in code (<see cref="StockAllocation"/>),
+/// so the model only presents them.
 /// </summary>
 public sealed partial class StockAgentTools(IStockStore store, TimeProvider clock) : IStockToolRunner
 {
@@ -91,7 +93,42 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
             }
             """));
 
-    public static IReadOnlyList<ChatTool> All { get; } = [GetTopStocks, GetStock, GetStockNews];
+    public static readonly ChatTool IllustrateAllocation = ChatTool.CreateFunctionTool(
+        functionName: "illustrate_allocation",
+        functionDescription:
+            "An illustration, not a recommendation: the amount spread over CyVault's top-ranked stocks by a fixed " +
+            "rule (the top stocks by total score, at most 2 per sector, weighted by score, at most 25% each). " +
+            "Returns per stock the weight in percent, the part of the amount in the user's currency, the price in " +
+            "USD, the approximate whole shares that part covers and the leftover, plus the data date, the rule " +
+            "and the exchange rate used. Every number is computed; present them as returned.",
+        functionParameters: BinaryData.FromString(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "amount": { "type": "number", "description": "The amount to spread, greater than 0, e.g. 2000." },
+                "currency": { "type": "string", "description": "The amount's ISO 4217 currency code, e.g. EUR, USD, GBP. Default EUR." },
+                "count": { "type": "integer", "description": "How many stocks, 3 to 10. Default 5." }
+              },
+              "required": ["amount"],
+              "additionalProperties": false
+            }
+            """));
+
+    /// <summary>stock-v1's tools, as released.</summary>
+    public static IReadOnlyList<ChatTool> V1 { get; } = [GetTopStocks, GetStock, GetStockNews];
+
+    /// <summary>Every tool (stock-v2 on): v1's and illustrate_allocation.</summary>
+    public static IReadOnlyList<ChatTool> All { get; } = [GetTopStocks, GetStock, GetStockNews, IllustrateAllocation];
+
+    /// <summary>Exchange rates older than this many days are flagged stale (the ECB skips weekends and holidays).</summary>
+    public const int FxStaleAfterDays = 5;
+
+    /// <summary>The rule, in words, returned with every illustration.</summary>
+    public const string AllocationRule =
+        "The top {0} stocks by CyVault total score on the latest scored day, at most 2 per sector, weighted by score, " +
+        "at most 25% each (the excess spread over the others by score), weights summing to 100%. Whole shares at the " +
+        "latest saved USD price; the rest of each part is leftover.";
 
     /// <summary>Runs one tool call and returns its result as JSON for the model; mistakes come back as { "error" }.</summary>
     public async Task<string> RunAsync(ChatToolCall call, CancellationToken cancellationToken)
@@ -105,6 +142,7 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
                 "get_top_stocks" => await TopStocksAsync(args, cancellationToken),
                 "get_stock" => await StockAsync(args, cancellationToken),
                 "get_stock_news" => await NewsAsync(args, cancellationToken),
+                "illustrate_allocation" => await AllocationAsync(args, cancellationToken),
                 _ => new { error = $"There's no tool called {call.FunctionName}." },
             };
             return JsonSerializer.Serialize(result, Json);
@@ -237,6 +275,79 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
         };
     }
 
+    private async Task<object> AllocationAsync(JsonElement args, CancellationToken cancellationToken)
+    {
+        var amountArgument = DecimalArgument(args, "amount");
+        if (amountArgument is not { } requested)
+            return new { error = "Give the amount as a number, e.g. 2000." };
+        var amount = Math.Round(requested, 2, MidpointRounding.AwayFromZero);
+        if (amount <= 0)
+            return new { error = "The amount must be more than 0." };
+        if (amount > StockAllocation.MaxAmount)
+            return new { error = $"The amount can be at most {StockAllocation.MaxAmount.ToString("N0", CultureInfo.InvariantCulture)}." };
+
+        var currency = (StringArgument(args, "currency") ?? FxRates.Euro).ToUpperInvariant();
+        if (!CurrencyShape().IsMatch(currency))
+            return new { error = $"\"{currency[..Math.Min(currency.Length, 10)]}\" isn't an ISO currency code. Ask the user for the amount in EUR or USD." };
+        var count = Math.Clamp(IntArgument(args, "count") ?? StockAllocation.DefaultCount, StockAllocation.MinCount, StockAllocation.MaxCount);
+
+        // Currency first: no point ranking for an amount we can't convert.
+        double usdPerUnit = 1;
+        FxRates? rates = null;
+        if (currency != FxRates.Dollar)
+        {
+            rates = await store.GetFxRatesAsync(cancellationToken);
+            if (rates is null)
+                return new { error = "No exchange rates are saved yet, so only USD amounts can be illustrated. Ask the user for the amount in USD.", currency };
+            if (rates.UsdPerUnit(currency) is not { } rate)
+                return new { error = $"There's no exchange rate for {currency}. Ask the user for the amount in EUR or USD.", currency };
+            usdPerUnit = rate;
+        }
+
+        var latest = await store.ListLatestAsync(cancellationToken);
+        var picked = StockAllocation.Pick(latest, count);
+        if (picked.Count == 0) return new { note = "No stock data has been saved yet." };
+
+        var lines = StockAllocation.Allocate(picked, amount, usdPerUnit);
+        var date = picked[0].Date;
+        return new
+        {
+            illustration = true,
+            date = DateText(date),
+            stale = Stale(date),
+            currency,
+            amount,
+            requestedCount = picked.Count < count ? count : (int?)null,
+            count = picked.Count,
+            note = picked.Count < count ? $"Only {picked.Count} stocks fit the rule (at most 2 per sector, with a price)." : null,
+            rule = string.Format(CultureInfo.InvariantCulture, AllocationRule, picked.Count),
+            exchangeRate = rates is null
+                ? null
+                : new
+                {
+                    text = $"1 {currency} = {Round(usdPerUnit, 4)!.Value.ToString(CultureInfo.InvariantCulture)} USD",
+                    usdPerUnit = Round(usdPerUnit, 6),
+                    date = DateText(rates.Date),
+                    stale = Today().DayNumber - rates.Date.DayNumber > FxStaleAfterDays ? true : (bool?)null,
+                    source = "ECB euro reference rates",
+                },
+            stocks = lines.Select((l, i) => new
+            {
+                rank = i + 1,
+                ticker = l.Stock.Ticker,
+                name = l.Stock.Name,
+                sector = l.Stock.Sector,
+                score = Round(l.Stock.Score.Total, 1),
+                weightPercent = l.WeightPercent,
+                amount = l.Amount,
+                priceUsd = l.PriceUsd,
+                approxShares = l.Shares,
+                leftover = l.Leftover,
+            }),
+            totalLeftover = lines.Sum(l => l.Leftover),
+        };
+    }
+
     private static object NotFound(string ticker) =>
         new { ticker, found = false, note = $"{ticker} isn't in the saved stock data (the S&P 500 as scored each night)." };
 
@@ -259,6 +370,18 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
             ? text
             : null;
 
+    private static decimal? DecimalArgument(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var value)
+            ? value.ValueKind switch
+            {
+                JsonValueKind.Number when value.TryGetDecimal(out var number) => number,
+                JsonValueKind.Number => decimal.MaxValue, // too large for decimal: over the cap anyway
+                JsonValueKind.String when decimal.TryParse(
+                    value.GetString()?.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var number) => number,
+                _ => null,
+            }
+            : null;
+
     private static int? IntArgument(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var value)
             ? value.ValueKind switch
@@ -272,4 +395,7 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
     // What a stored ticker looks like; anything else isn't looked up and is simply not found.
     [GeneratedRegex(@"^[A-Z0-9]{1,6}(\.[A-Z]{1,2})?$")]
     private static partial Regex TickerShape();
+
+    [GeneratedRegex("^[A-Z]{3}$")]
+    private static partial Regex CurrencyShape();
 }

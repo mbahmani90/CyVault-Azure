@@ -1,6 +1,6 @@
 namespace CyVault.Api.Stock.Domain;
 
-/// <summary>The stock tables: one row per stock per day, and the labelled headlines.</summary>
+/// <summary>The stock tables: one row per stock per day, the labelled headlines and the latest exchange rates.</summary>
 public interface IStockStore
 {
     /// <summary>The stored headlines of <paramref name="ticker"/> published on or after <paramref name="from"/>.</summary>
@@ -29,4 +29,10 @@ public interface IStockStore
 
     /// <summary>One stock's most recently saved row; null when the stock was never saved.</summary>
     Task<StockDay?> GetLatestAsync(string ticker, CancellationToken cancellationToken);
+
+    /// <summary>Saves the latest exchange rates, replacing the ones saved before.</summary>
+    Task SaveFxRatesAsync(FxRates rates, CancellationToken cancellationToken);
+
+    /// <summary>The latest saved exchange rates; null when none were ever saved.</summary>
+    Task<FxRates?> GetFxRatesAsync(CancellationToken cancellationToken);
 }
