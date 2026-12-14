@@ -24,13 +24,18 @@ Scope `<appIdUri>/Balance.ReadWrite`; the user comes from the token only.
 
 | Call | Route | Body |
 |---|---|---|
-| Ask | `POST /me/assistant` | `question` (1–1000 chars), `history` (earlier turns, oldest first) |
+| Ask | `POST /me/assistant` | `question` (1–1000 chars), `history` (earlier turns, oldest first), optional `model` (an id from the models call; missing means the default) |
+| Models | `GET /me/assistant/models` | none; returns `{ "default": "gpt-5.4-mini", "models": [{ "id": "gpt-5.4-mini", "label": "GPT-5.4 mini" }, …] }` |
 | Rate | `POST /me/assistant/feedback` | `answerId`, `rating` `up`/`down`, `sharedChat` only with `down` and the user's yes |
 
 The response has `answer`, `answerId` (null when the API couldn't keep it, so it can't be rated) and `usage`
 (input, cached input, output and total tokens, cost, currency). Both optional fields can be missing on older APIs.
 
-Errors: `503` → `AssistantBusyException` (busy or not set up), `504` → `AssistantTimeoutException`.
+Errors: `503` → `AssistantBusyException` (busy or not set up, or that model isn't run in this environment),
+`504` → `AssistantTimeoutException`. A `model` not on the list is `400` with
+`{ "error": "unknown_model", "message": "model must be one of: …" }`; the app should only send ids from the
+models call (and fall back to no `model` when that call fails). The app never sends a prompt version: the
+backend picks it for the model. The usage row, feedback and cost are those of the chosen model.
 The request timeout is 120 s because one answer may take several model calls.
 
 ## Rules worth knowing

@@ -28,17 +28,99 @@ var assistantFeedbackContainerName = 'assistantfeedback'
 var cardKeyName = 'card-key'
 var feedbackKeyName = 'feedback-key'
 var deploymentContainerName = 'app-package'
-var assistantModelName = 'gpt-5.4-mini'
-var assistantModelVersion = '2026-03-17'
-var assistantModelCapacity = 10
-// What gpt-5.4-mini costs per million tokens, in USD (OpenAI's list price). Each answer's cost is
-// worked out from these and saved with its tokens. Update them if the model or its price changes.
-var assistantPricing = {
-  currency: 'USD'
-  inputPerMillion: '0.75'
-  cachedInputPerMillion: '0.075'
-  outputPerMillion: '4.50'
-}
+// The chat models the app's user may pick (GET /me/assistant/models), the same list as the eval
+// workflow's model input. This one array drives both the Foundry deployments and the app settings
+// (Assistant__Models__{n}__*). Per model:
+// - id: what the app sends, the Foundry deployment name and the model name (on Foundry and OpenAI).
+// - version: the Foundry model version (Sweden Central's catalog, checked 2026-12-14).
+// - foundrySku: the Foundry deployment type, or '' when Foundry has no DataZoneStandard
+//   deployment for it there (or it's retired). Those models are deployed only on the OpenAI API
+//   path and left off the list when Foundry is used, so requests stay in the EU data zone.
+// - capacity: thousands of tokens per minute on Foundry.
+// - pricing: per million tokens in USD, OpenAI's list price. Each answer's cost is worked out from
+//   its model's prices and saved with its tokens. Update them if a price changes.
+var assistantModels = [
+  {
+    id: 'gpt-5.4', label: 'GPT-5.4', version: '2026-03-05', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '2.50', cachedInput: '0.25', output: '15.00' }
+  }
+  {
+    id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', version: '2026-03-17', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '0.75', cachedInput: '0.075', output: '4.50' }
+  }
+  {
+    // GlobalStandard only in Sweden Central.
+    id: 'gpt-5.4-nano', label: 'GPT-5.4 nano', version: '2026-03-17', foundrySku: '', capacity: 10
+    pricing: { input: '0.20', cachedInput: '0.02', output: '1.25' }
+  }
+  {
+    // GlobalStandard only in Sweden Central.
+    id: 'gpt-5.2', label: 'GPT-5.2', version: '2025-12-11', foundrySku: '', capacity: 10
+    pricing: { input: '1.75', cachedInput: '0.175', output: '14.00' }
+  }
+  {
+    id: 'gpt-5.1', label: 'GPT-5.1', version: '2025-11-13', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '1.25', cachedInput: '0.125', output: '10.00' }
+  }
+  {
+    id: 'gpt-5', label: 'GPT-5', version: '2025-08-07', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '1.25', cachedInput: '0.125', output: '10.00' }
+  }
+  {
+    id: 'gpt-5-mini', label: 'GPT-5 mini', version: '2025-08-07', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '0.25', cachedInput: '0.025', output: '2.00' }
+  }
+  {
+    id: 'gpt-5-nano', label: 'GPT-5 nano', version: '2025-08-07', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '0.05', cachedInput: '0.005', output: '0.40' }
+  }
+  {
+    id: 'gpt-4.1', label: 'GPT-4.1', version: '2025-04-14', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '2.00', cachedInput: '0.50', output: '8.00' }
+  }
+  {
+    id: 'gpt-4.1-mini', label: 'GPT-4.1 mini', version: '2025-04-14', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '0.40', cachedInput: '0.10', output: '1.60' }
+  }
+  {
+    id: 'gpt-4.1-nano', label: 'GPT-4.1 nano', version: '2025-04-14', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '0.10', cachedInput: '0.025', output: '0.40' }
+  }
+  {
+    id: 'gpt-4o', label: 'GPT-4o', version: '2024-11-20', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '2.50', cachedInput: '1.25', output: '10.00' }
+  }
+  {
+    id: 'gpt-4o-mini', label: 'GPT-4o mini', version: '2024-07-18', foundrySku: 'DataZoneStandard', capacity: 10
+    pricing: { input: '0.15', cachedInput: '0.075', output: '0.60' }
+  }
+  {
+    // Foundry retired it for inference on 2026-11-19.
+    id: 'o3', label: 'o3', version: '2025-04-16', foundrySku: '', capacity: 10
+    pricing: { input: '2.00', cachedInput: '0.50', output: '8.00' }
+  }
+  {
+    // Foundry retired it for inference on 2026-11-19.
+    id: 'o4-mini', label: 'o4-mini', version: '2025-04-16', foundrySku: '', capacity: 10
+    pricing: { input: '1.10', cachedInput: '0.275', output: '4.40' }
+  }
+]
+// Used when the request names no model.
+var assistantDefaultModel = 'gpt-5.4-mini'
+var assistantFoundryModels = filter(assistantModels, model => !empty(model.foundrySku))
+// The allowlist the Function gets: only models this provider can run.
+var assistantAvailableModels = useFoundry ? assistantFoundryModels : assistantModels
+// Must be on the available list, else the deployment fails here.
+var assistantDefault = first(filter(assistantAvailableModels, model => model.id == assistantDefaultModel))!
+// Assistant__Models__{n}__Id, __Label, __Deployment and __Pricing__*, one set per available model.
+var assistantModelSettings = reduce(range(0, length(assistantAvailableModels)), {}, (settings, i) => union(settings, {
+  'Assistant__Models__${i}__Id': assistantAvailableModels[i].id
+  'Assistant__Models__${i}__Label': assistantAvailableModels[i].label
+  'Assistant__Models__${i}__Deployment': assistantAvailableModels[i].id
+  'Assistant__Models__${i}__Pricing__InputPerMillion': assistantAvailableModels[i].pricing.input
+  'Assistant__Models__${i}__Pricing__CachedInputPerMillion': assistantAvailableModels[i].pricing.cachedInput
+  'Assistant__Models__${i}__Pricing__OutputPerMillion': assistantAvailableModels[i].pricing.output
+}))
 var embeddingModelName = 'text-embedding-3-small'
 var embeddingModelVersion = '1'
 var embeddingModelCapacity = 50
@@ -290,24 +372,6 @@ resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = if (useFoun
     publicNetworkAccess: 'Enabled'
   }
 
-  // The chat model the assistant calls. DataZoneStandard is pay per token, processed only inside
-  // the EU data zone; capacity is in thousands of tokens per minute.
-  resource assistantModel 'deployments' = {
-    name: assistantModelName
-    sku: {
-      name: 'DataZoneStandard'
-      capacity: assistantModelCapacity
-    }
-    properties: {
-      model: {
-        format: 'OpenAI'
-        name: assistantModelName
-        version: assistantModelVersion
-      }
-      versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
-    }
-  }
-
   // Turns text into vectors for semantic search over balances (1536 numbers per text).
   // Deployments on one resource can't be created at the same time, hence the dependsOn.
   resource embeddingModel 'deployments' = {
@@ -325,10 +389,33 @@ resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' = if (useFoun
       versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
     }
     dependsOn: [
-      assistantModel
+      assistantModelDeployments
     ]
   }
 }
+
+// The chat models the user may pick, one deployment each. DataZoneStandard is pay per token,
+// processed only inside the EU data zone. One at a time: deployments on one resource can't be
+// created in parallel.
+@batchSize(1)
+resource assistantModelDeployments 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = [
+  for model in assistantFoundryModels: if (useFoundry) {
+    parent: foundry
+    name: model.id
+    sku: {
+      name: model.foundrySku
+      capacity: model.capacity
+    }
+    properties: {
+      model: {
+        format: 'OpenAI'
+        name: model.id
+        version: model.version
+      }
+      versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    }
+  }
+]
 
 // ---------- Semantic search (Azure AI Search) ----------
 
@@ -403,7 +490,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
 
   resource settings 'config' = {
     name: 'appsettings'
-    properties: {
+    properties: union({
       // Identity-based connection to the runtime storage: no connection string or key.
       AzureWebJobsStorage__accountName: runtimeStorage.name
       APPLICATIONINSIGHTS_CONNECTION_STRING: appInsights.properties.ConnectionString
@@ -447,15 +534,19 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Assistant__Provider: assistantProvider
       Assistant__Endpoint: useFoundry ? 'https://${foundryName}.openai.azure.com/' : ''
       Assistant__OpenAIApiKey: useFoundry ? '' : '@Microsoft.KeyVault(VaultName=${keyVault.name};SecretName=${openAIKeySecretName})'
-      Assistant__Deployment: assistantModelName
+      // The chat models the user may pick (assistantModelSettings, merged below) and the default.
+      // Assistant__Deployment and Assistant__Pricing__* are the default model's, for older code and
+      // as the fallback price.
+      Assistant__DefaultModel: assistantDefault.id
+      Assistant__Deployment: assistantDefault.id
       Assistant__EmbeddingDeployment: embeddingModelName
-      Assistant__Pricing__Currency: assistantPricing.currency
-      Assistant__Pricing__InputPerMillion: assistantPricing.inputPerMillion
-      Assistant__Pricing__CachedInputPerMillion: assistantPricing.cachedInputPerMillion
-      Assistant__Pricing__OutputPerMillion: assistantPricing.outputPerMillion
+      Assistant__Pricing__Currency: 'USD'
+      Assistant__Pricing__InputPerMillion: assistantDefault.pricing.input
+      Assistant__Pricing__CachedInputPerMillion: assistantDefault.pricing.cachedInput
+      Assistant__Pricing__OutputPerMillion: assistantDefault.pricing.output
       Search__Endpoint: 'https://${search.name}.search.windows.net'
       Search__IndexName: balanceIndexName
-    }
+    }, assistantModelSettings)
     dependsOn: [
       runtimeBlobOwner
       runtimeQueueContributor
@@ -851,7 +942,7 @@ output apiBaseUrl string = 'https://${functionApp.properties.defaultHostName}/ap
 output avatarBlobServiceUri string = avatarStorage.properties.primaryEndpoints.blob
 output assistantProvider string = assistantProvider
 output assistantEndpoint string = useFoundry ? 'https://${foundryName}.openai.azure.com/' : ''
-output assistantDeployment string = assistantModelName
+output assistantDeployment string = assistantDefault.id
 output embeddingDeployment string = embeddingModelName
 output keyVaultName string = keyVault.name
 output openAIKeySecretName string = useFoundry ? '' : openAIKeySecretName

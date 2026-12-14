@@ -1,7 +1,9 @@
 using Azure.Data.Tables;
 using CyVault.Api.Assistant;
+using CyVault.Api.Tests.Fakes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenAI.Chat;
 
 namespace CyVault.Api.Tests.Assistant;
 
@@ -43,6 +45,17 @@ public sealed class AssistantUsageTests
 
         Assert.Equal(Mini, AssistantPricing.From(config.GetSection("Pricing")));
         Assert.Equal(AssistantPricing.Unset, AssistantPricing.From(config.GetSection("Missing")));
+    }
+
+    [Fact]
+    public void A_missing_price_falls_back_to_the_given_one()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Pricing:InputPerMillion"] = "2.50",
+        }).Build();
+
+        Assert.Equal(new AssistantPricing("USD", 2.50m, 0.075m, 4.50m), AssistantPricing.From(config.GetSection("Pricing"), Mini));
     }
 
     [Fact]
@@ -99,12 +112,50 @@ public sealed class AssistantUsageTests
     }
 
     [Fact]
-    public void The_chat_uses_and_reports_the_resolved_version()
+    public void The_chat_resolves_the_prompt_for_each_model_it_is_asked_with()
     {
-        var chat = new AssistantChat(null, "gpt-5.4-mini", new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance);
+        var chat = new AssistantChat(new Dictionary<string, ChatClient>(), new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance);
 
-        Assert.Equal(AssistantPrompts.Default, chat.PromptVersion);
-        Assert.Same(AssistantPrompts.All[AssistantPrompts.Default], chat.Prompt);
+        Assert.Same(AssistantPrompts.All[AssistantPrompts.Default], chat.PromptFor("gpt-5.4-mini"));
+        Assert.All(new[] { "gpt-5.4", "o3", "gpt-4o-mini" },
+            model => Assert.Same(AssistantPrompts.Resolve(model), chat.PromptFor(model)));
+    }
+
+    [Fact]
+    public void A_forced_version_wins_for_every_model_and_an_unknown_one_fails_at_start_up()
+    {
+        var chat = new AssistantChat(new Dictionary<string, ChatClient>(), new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance, "v4");
+
+        Assert.Equal("v4", chat.PromptFor("gpt-5.4").Version);
+        Assert.Equal("v4", chat.PromptFor("o3").Version);
+        Assert.Throws<ArgumentException>(() =>
+            new AssistantChat(new Dictionary<string, ChatClient>(), new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance, "v999"));
+    }
+
+    [Fact]
+    public async Task An_answer_uses_the_chosen_models_client_and_records_its_id_and_prompt()
+    {
+        var mini = new FakeChatClient("From mini.");
+        var large = new FakeChatClient("From 5.4.");
+        var chat = new AssistantChat(
+            new Dictionary<string, ChatClient> { ["gpt-5.4-mini"] = mini, ["gpt-5.4"] = large },
+            new NoTools(), TimeProvider.System, NullLogger<AssistantChat>.Instance);
+
+        var reply = await chat.AskAsync("gpt-5.4", "user-1", "How much on fruit?", [], CancellationToken.None);
+
+        Assert.Equal("From 5.4.", reply.Answer);
+        Assert.Empty(mini.Calls);
+        var (messages, options) = Assert.Single(large.Calls);
+        Assert.StartsWith("You are the assistant in CyVault", messages[0].Content[0].Text);
+        // Only tools: no temperature or token limit that reasoning models (o3, o4-mini, gpt-5) would reject.
+        Assert.Null(options!.Temperature);
+        Assert.Null(options.TopP);
+        Assert.Null(options.MaxOutputTokenCount);
+        Assert.Equal(AssistantPrompts.Resolve("gpt-5.4").Version, reply.PromptVersion);
+        Assert.Equal(new AssistantUsage("gpt-5.4", 1, 1_000, 0, 100), reply.Usage);
+        Assert.False(chat.IsConfigured("gpt-4o"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            chat.AskAsync("gpt-4o", "user-1", "Hi", [], CancellationToken.None));
     }
 
     private sealed class NoTools : IAssistantToolRunner

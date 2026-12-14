@@ -41,8 +41,8 @@ public static class AssistantPrompts
     public const string Default = "v4";
 
     /// <summary>
-    /// Model (OpenAI model name or Foundry deployment name, as configured in Assistant:Deployment or
-    /// the evals' EVAL_CHAT_*) → the version it gets instead of <see cref="Default"/>.
+    /// Model (the allowlist id in Assistant:Models, which the app sends, or the evals' EVAL_CHAT_*)
+    /// → the version it gets instead of <see cref="Default"/>.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Overrides =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
