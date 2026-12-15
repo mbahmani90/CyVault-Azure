@@ -324,13 +324,18 @@ gave it, so feedback can be compared per version. Diagram:
 
 - **Prompt versions:** `AssistantPrompts` (`Assistant/AssistantPrompts.cs`) holds every version by
   name (`All`; only `lead-v1` since step 13, which retired `v4`), each with what we write for the model: the instructions and the tool
-  definitions. User questions aren't versioned. A released version is never edited: a new prompt is a
-  new entry, and a test pins each version's `Fingerprint()` (a SHA-256 of both), so an in-place edit
-  fails it.
+  definitions. The instruction texts are files, not C# constants: `Assistant/Prompts/{agent}/{version}.md`
+  (`lead`, `accounts`, `stock`), embedded in the assembly, plus one `prompts.json` per agent listing each
+  version with its tool-set key (mapped to the C# tool lists in the prompts class's `ToolSets`), the
+  `default` and, for the lead, `overrides`. `PromptCatalog` loads them once and throws on a missing or
+  empty file, an unlisted `.md`, a duplicate version, an unknown tool-set key or a default/override naming
+  an unknown version. User questions aren't versioned. A released version is never edited: a new prompt
+  is a new `.md` file plus its manifest entry, and a test pins each version's `Fingerprint()` (a SHA-256
+  of both), so an in-place edit fails it.
 - **Which version a model gets:** `AssistantPrompts.Resolve(model, requestedVersion)`: the requested
   version if given (unknown name → `ArgumentException`), else `Overrides[model]` (model or deployment
-  name, as in `Assistant:Deployment`; empty for now), else `Default` (`lead-v1`). Both live in code in
-  `AssistantPrompts.cs`, so a change goes through review and the fingerprint test. `AssistantChat`
+  name, as in `Assistant:Deployment`; empty for now), else `Default` (`lead-v1`). Both live in
+  `Assistant/Prompts/lead/prompts.json` in the repo, so a change goes through review and the fingerprint test. `AssistantChat`
   resolves it per question for the chosen model (step 12) and returns the version with each reply.
 - **Evals:** `EVAL_PROMPT_VERSION` names a version to run; empty means the one the app would use for
   the chat model. Each result line has `promptVersion` next to `model`.

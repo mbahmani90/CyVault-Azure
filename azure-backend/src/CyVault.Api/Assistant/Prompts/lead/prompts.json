@@ -1,0 +1,9 @@
+{
+  "default": "lead-v3",
+  "overrides": {},
+  "versions": [
+    { "version": "lead-v1", "tools": "lead-tools-v1" },
+    { "version": "lead-v2", "tools": "lead-tools-v2" },
+    { "version": "lead-v3", "tools": "lead-tools-v3" }
+  ]
+}
