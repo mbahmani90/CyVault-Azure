@@ -1,0 +1,8 @@
+{
+  "default": "stock-v3",
+  "versions": [
+    { "version": "stock-v1", "tools": "stock-tools-v1" },
+    { "version": "stock-v2", "tools": "stock-tools-v2" },
+    { "version": "stock-v3", "tools": "stock-tools-v3" }
+  ]
+}

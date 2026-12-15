@@ -1,0 +1,6 @@
+{
+  "default": "accounts-v1",
+  "versions": [
+    { "version": "accounts-v1", "tools": "accounts-tools-v1" }
+  ]
+}

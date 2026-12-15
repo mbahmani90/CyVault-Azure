@@ -2,3 +2,6 @@
 # ("set: pipefail\r: invalid option name").
 *.sh text eol=lf
 gradlew text eol=lf
+
+# Assistant prompt texts (PromptCatalog): keep LF so the files read the same on every checkout.
+azure-backend/src/CyVault.Api/Assistant/Prompts/** text eol=lf
