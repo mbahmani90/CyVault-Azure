@@ -42,7 +42,7 @@
   <!-- 1 Golden set -->
   <rect class="box" x="40" y="165" width="240" height="260" rx="12"/>
   <text class="h" x="58" y="192">1. Golden set</text>
-  <text class="m" x="58" y="216">evals/golden.json</text>
+  <text class="m" x="58" y="216">evals/*.golden.json</text>
   <text class="t" x="58" y="246">Each case holds:</text>
   <text class="t" x="66" y="270">• the question</text>
   <text class="t" x="66" y="294">• seeded balances</text>

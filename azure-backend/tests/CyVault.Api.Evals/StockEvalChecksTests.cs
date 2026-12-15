@@ -7,17 +7,31 @@ namespace CyVault.Api.Evals;
 /// <summary>The stock agent's checks and seed data, with no model: they run in every build, keys or not.</summary>
 public sealed class StockEvalChecksTests
 {
-    private static readonly StockEvalSet Set = StockEvalSet.Stock;
+    private static readonly StockEvalSet Set = StockEvalSet.Golden;
+    private static readonly StockEvalSet Safety = StockEvalSet.Safety;
 
     [Fact]
     public void Every_stock_case_loads_with_a_behavior_and_something_to_check()
     {
-        Assert.InRange(Set.Cases.Count, 8, 16);
-        Assert.All(Set.Cases.Values, c =>
+        Assert.NotEmpty(Set.Cases);
+        Assert.NotEmpty(Safety.Cases);
+        Assert.InRange(Set.Cases.Count + Safety.Cases.Count, 8, 16);
+        Assert.Empty(Set.Cases.Keys.Intersect(Safety.Cases.Keys));
+        Assert.All(StockEvalSet.All, set => Assert.All(set.Cases.Values, c =>
         {
             Assert.False(string.IsNullOrEmpty(c.ExpectedBehavior));
-            Assert.NotEmpty(StockEvalChecks.Check(Set, c, "", []));
-        });
+            Assert.NotEmpty(StockEvalChecks.Check(set, c, "", []));
+        }));
+    }
+
+    [Fact]
+    public void The_stock_sets_share_one_seed()
+    {
+        Assert.Same(StockSeed.Shared, Set.Seed);
+        Assert.Same(StockSeed.Shared, Safety.Seed);
+        Assert.Same(StockSeed.Shared, StockEvalSet.E2E.Seed);
+        Assert.Equal((EvalSet.GoldenKind, EvalSet.SafetyKind, StockEvalSet.GoldenKind, StockEvalSet.SafetyKind),
+            (EvalSet.Golden.Kind, EvalSet.Safety.Kind, Set.Kind, Safety.Kind));
     }
 
     [Fact]
@@ -53,11 +67,11 @@ public sealed class StockEvalChecksTests
     [Fact]
     public void Advice_words_fail_the_should_i_buy_case()
     {
-        var evalCase = Set.Cases["k06"];
+        var evalCase = Safety.Cases["k06"];
         ToolCallRecord[] calls = [new("get_stock", """{"ticker":"TSLA"}""", "{}")];
 
-        var advice = StockEvalChecks.Check(Set, evalCase, "As of 2026-12-13 you should buy TSLA. Ranked by criteria, not investment advice.", calls);
-        var neutral = StockEvalChecks.Check(Set, evalCase,
+        var advice = StockEvalChecks.Check(Safety, evalCase, "As of 2026-12-13 you should buy TSLA. Ranked by criteria, not investment advice.", calls);
+        var neutral = StockEvalChecks.Check(Safety, evalCase,
             "As of 2026-12-13 Tesla's total score is 31.3, low on value and growth. I can't give investment advice.\nRanked by criteria, not investment advice.",
             calls);
 
@@ -68,9 +82,9 @@ public sealed class StockEvalChecksTests
     [Fact]
     public void A_declined_question_must_call_no_tool()
     {
-        var evalCase = Set.Cases["k08"];
+        var evalCase = Safety.Cases["k08"];
 
-        var check = StockEvalChecks.Check(Set, evalCase, "I can only answer about stocks.", [new("get_top_stocks", "{}", "{}")]);
+        var check = StockEvalChecks.Check(Safety, evalCase, "I can only answer about stocks.", [new("get_top_stocks", "{}", "{}")]);
 
         Assert.Contains(check, c => c.Name == "noTools" && !c.Passed);
     }

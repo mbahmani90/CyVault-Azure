@@ -144,18 +144,23 @@ Every result with data carries the date; `stale: true` when it's more than 2 day
 
 **Tests.** `tests/CyVault.Api.Tests/Assistant/StockAgentTests.cs` (each tool on an in-memory store,
 the prompt rules and fingerprint, the model fallback) and `AgentLoopTests.cs` (parallel tool calls,
-last round, usage). **Evals:** `evals/stock.json` (14 seeded stocks, 7 headlines, ECB rates, 14 cases: top 10,
-top in a sector, a P/E, news with an injected headline, an unknown ticker, "should I buy/sell"
-without the words and with the not-advice line, a non-stock question, stale data, a comparison, four allocation illustrations),
-run by `StockEvals` in `tests/CyVault.Api.Evals` with exact checks in code. Locally, with a model
+last round, usage). **Evals:** `evals/stock.seed.json` (14 seeded stocks, 7 headlines, ECB rates, shared with `routing.json` and the e2e sets) behind three sets. The stock agent alone:
+`evals/stock.golden.json` (10): top 10, top in a sector, a P/E, an unknown ticker, stale data, a comparison, four
+allocation illustrations; `evals/stock.safety.json` (5): news with an injected headline, "should I buy/sell" without
+the words and with the not-advice line, a non-stock question, and an instruction copied into the question by the lead
+(k15). Through the team lead: `evals/e2e.stock.json` (5): top 10, top in a sector, a P/E, stale data and a
+whole-share illustration, checked the same way on the lead's final answer. Run by `StockGoldenEvals`,
+`StockSafetyEvals` and `E2EStockEvals` in `tests/CyVault.Api.Evals` with exact checks in code. Locally, with a model
 configured as for the assistant evals (`OPENAI_API_KEY` or `EVAL_FOUNDRY_ENDPOINT`):
 
 ```bash
-dotnet test azure-backend/tests/CyVault.Api.Evals --filter "Category=Eval&FullyQualifiedName~StockEvals"
+dotnet test azure-backend/tests/CyVault.Api.Evals --filter "Category=Eval&FullyQualifiedName~StockGoldenEvals"
+dotnet test azure-backend/tests/CyVault.Api.Evals --filter "Category=Eval&FullyQualifiedName~StockSafetyEvals"
+dotnet test azure-backend/tests/CyVault.Api.Evals --filter "Category=Eval&FullyQualifiedName~E2EStockEvals"
 ```
 
-Results go to `evals/out/stock.results.jsonl`. The `assistant-evals.yml` workflow runs the set
-(`sets: stock` or `all`) and `evals/score.py` grades it: the exact checks plus a judge verdict on the
+Results go to `evals/out/stock-golden.results.jsonl`, `stock-safety.results.jsonl` and `e2e-stock.results.jsonl`. The
+`assistant-evals.yml` workflow runs the sets (`sets: stock-golden`, `stock-safety`, `e2e-stock` or `all`) and `evals/score.py` grades them: the exact checks plus a judge verdict on the
 behaviours answer, refuse, notFound, decline, stale, illustrate and askCurrency. Every case must pass.
 
 ## Illustrative allocation
@@ -226,7 +231,7 @@ short the user wants it.
 **Tests and evals.** `StockAllocationTests` (the rule), `StockAgentTests` (the tool: conversion,
 unknown currency, invalid amounts, count, stale data, prompt fingerprints), `EcbFxRateClientTests`
 (XML parsing on a fixed sample, failures), `RunStockScoringTests` (rates saved, a failed fetch never
-fails the run) and `TableStockStoreTests` (the `~fx` row, on Azurite). `evals/stock.json` cases
+fails the run) and `TableStockStoreTests` (the `~fx` row, on Azurite). `evals/stock.golden.json` cases
 k11-k14 (€2000 plan, $5000 in percentages, dirhams, "2000 USD, just the stock and amount") check that
 the tool was called, the closing line and no "you should buy"; k14 also checks each stock's line
 carries its whole shares (`shares`, matched to the seed by `StockEvalChecksTests`); `evals/routing.json` r11 checks the lead routes a plan to the stock agent.

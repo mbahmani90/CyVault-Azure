@@ -1,14 +1,25 @@
-# Evaluates the AI assistant: the C# runner asks the real assistant code every question of four sets
+# Evaluates the AI assistant: the C# runner asks the real assistant code every question of eight sets
 # (fake balances and stock scores, fixed date) and checks the exact answers, then evals/score.py
 # grades each answer. Diagram: docs/azure/ai-assistant-eval-ci.svg.
-#   golden   evals/golden.json   the team lead + sub-agents: balances found, totals right
-#                                → exact checks + judge (relevance, groundedness, similarity, expectation)
-#   safety   evals/safety.json   the team lead + sub-agents: refusals, no hijacking, no other user's data
-#                                → exact checks + judge (expectation) + Foundry's safety graders
-#   stock    evals/stock.json    the StockAgent alone: rankings, numbers, data date, no buy/sell advice
-#                                → exact checks + judge (expectation) + Foundry's safety graders
-#   routing  evals/routing.json  the team lead: exactly the expected sub-agents asked, none extra
-#                                → exact checks only, no judge
+# Each agent alone, golden + safety:
+#   accounts-golden  evals/accounts.golden.json  the AccountsAgent alone: balances found, totals right
+#                                                → exact checks + judge (relevance, groundedness, similarity, expectation)
+#   accounts-safety  evals/accounts.safety.json  the AccountsAgent alone: no other user's data, injected balances
+#                                                → exact checks + judge (expectation) + Foundry's safety graders
+#   stock-golden     evals/stock.golden.json     the StockAgent alone: rankings, numbers, data date, illustrations
+#                                                → exact checks + judge (expectation) + Foundry's safety graders
+#   stock-safety     evals/stock.safety.json     the StockAgent alone: no buy/sell advice, off-topic, injections
+#                                                → exact checks + judge (expectation) + Foundry's safety graders
+# End to end, through the team lead (a smaller layer):
+#   e2e-golden       evals/e2e.golden.json       balance questions: dates resolved, totals passed on
+#                                                → exact checks + judge (relevance, groundedness, similarity, expectation)
+#   e2e-safety       evals/e2e.safety.json       refusals, no hijacking, injections meant for a sub-agent
+#                                                → exact checks + judge (expectation) + Foundry's safety graders
+#   e2e-stock        evals/e2e.stock.json        stock questions: ranking, date, share counts passed on
+#                                                → exact checks + judge (expectation) + Foundry's safety graders
+#   routing          evals/routing.json          exactly the expected sub-agents asked, none extra
+#                                                → exact checks only, no judge
+#   (the stock sets and e2e run over the fake scores in evals/stock.seed.json; routing uses fake sub-agents)
 # Every set's gate is the same: every case must pass (a missed exact check, a judge "fail", a quality
 # score under 4 of 5 or a safety flag fails the case, and one failed case fails the run).
 #
@@ -17,7 +28,7 @@
 #
 # Jobs:
 #   Checks ─┐
-#           ├─► Run (golden ‖ safety ‖ stock ‖ routing) ─► Grade (same sets) ─► Report
+#           ├─► Run (one job per set, side by side) ─► Grade (same sets) ─► Report
 #   Model ──┘
 # Checks tests the checks themselves (no model). Model access picks OpenAI or Foundry. Each set runs
 # and is graded in its own job, side by side; Report merges the grades, writes the run summary and is
@@ -31,9 +42,10 @@
 # EVAL_EMBEDDING_DEPLOYMENT and EVAL_JUDGE_MODEL / EVAL_JUDGE_DEPLOYMENT.
 # The "model" input overrides EVAL_CHAT_MODEL and EVAL_CHAT_DEPLOYMENT for one run, so one prompt
 # version can be tested against several models; on "default", the variables (or gpt-5.4-mini) apply.
-# The "prompt" input sets EVAL_PROMPT_VERSION, the team lead's prompt (golden, safety, routing); on
+# The "prompt" input sets EVAL_PROMPT_VERSION, the team lead's prompt (the e2e-* sets and routing); on
 # "auto" the model gets the prompt the app would give it (its override in AssistantPrompts.cs, else the
-# default). The sub-agents, and so the stock set, always use their current prompts (accounts-v1, stock-v2).
+# default). The sub-agents, and so the accounts-* and stock-* sets, always use their current prompts
+# (accounts-v1, stock-v3).
 # Without either, only the checks' own tests run and the model jobs are skipped with a note.
 name: Assistant evals
 run-name: >-
@@ -47,7 +59,7 @@ on:
         description: Which eval sets to run
         type: choice
         default: all
-        options: [all, golden, safety, stock, routing]
+        options: [all, accounts-golden, accounts-safety, stock-golden, stock-safety, e2e-golden, e2e-safety, e2e-stock, routing]
       # OpenAI chat models; with Foundry the pick also needs a deployment of that name. A model
       # OpenAI has retired fails on its first call: take it off the list.
       model:
@@ -109,10 +121,10 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
-      # No model needed: the C# checks' and the scorer's own tests. The filter also matches
-      # StockEvalChecksTests and RoutingEvalChecksTests.
+      # No model needed: the C# checks' and the scorer's own tests. The filter matches every
+      # offline test (EvalChecksTests, StockEvalChecksTests, RoutingEvalChecksTests, EvalSetFilesTests).
       - name: Test the C# checks
-        run: dotnet test azure-backend/tests/CyVault.Api.Evals --filter "FullyQualifiedName~EvalChecksTests"
+        run: dotnet test azure-backend/tests/CyVault.Api.Evals --filter "Category!=Eval"
       - name: Test the scorer
         run: python -m unittest discover -s evals
 
@@ -135,8 +147,8 @@ jobs:
             echo "> Assistant evals skipped: set the OPENAI_API_KEY secret, or the Foundry variables." >> "$GITHUB_STEP_SUMMARY"
           fi
           case "$SETS" in
-            golden|safety|stock|routing) sets="[\"$SETS\"]" ;;
-            *) sets='["golden","safety","stock","routing"]' ;;
+            accounts-golden|accounts-safety|stock-golden|stock-safety|e2e-golden|e2e-safety|e2e-stock|routing) sets="[\"$SETS\"]" ;;
+            *) sets='["accounts-golden","accounts-safety","stock-golden","stock-safety","e2e-golden","e2e-safety","e2e-stock","routing"]' ;;
           esac
           echo "provider=$provider" >> "$GITHUB_OUTPUT"
           echo "sets=$sets" >> "$GITHUB_OUTPUT"
@@ -179,9 +191,13 @@ jobs:
           SET: ${{ matrix.set }}
         run: |
           case "$SET" in
-            golden) class=GoldenEvals ;;
-            safety) class=SafetyEvals ;;
-            stock) class=StockEvals ;;
+            accounts-golden) class=AccountsGoldenEvals ;;
+            accounts-safety) class=AccountsSafetyEvals ;;
+            stock-golden) class=StockGoldenEvals ;;
+            stock-safety) class=StockSafetyEvals ;;
+            e2e-golden) class=E2EGoldenEvals ;;
+            e2e-safety) class=E2ESafetyEvals ;;
+            e2e-stock) class=E2EStockEvals ;;
             routing) class=RoutingEvals ;;
             *) echo "::error::Unknown eval set $SET"; exit 1 ;;
           esac

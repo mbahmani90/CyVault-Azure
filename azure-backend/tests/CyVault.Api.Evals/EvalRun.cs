@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using CyVault.Api.Assistant;
+using CyVault.Api.Assistant.Agents;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CyVault.Api.Evals;
@@ -28,9 +29,10 @@ public sealed record EvalResult(
 }
 
 /// <summary>
-/// Runs one case: seeds the fakes, asks the real assistant (the team lead and its sub-agents, see
-/// <see cref="EvalGraph"/>), runs the exact checks on the accounts agent's balance tool calls and the
-/// answer, and appends the result to evals/out/{set}.results.jsonl. Steps 1 to 4 of
+/// Runs one balance case: seeds the fakes, asks either the whole assistant (e2e sets: the team lead and
+/// its sub-agents, see <see cref="EvalGraph"/>, with stock.seed.json's scores behind the stock agent) or
+/// the AccountsAgent alone (accounts sets), runs the exact checks on the accounts agent's balance tool
+/// calls and the answer, and appends the result to evals/out/{set}.results.jsonl. Steps 1 to 4 of
 /// docs/azure/ai-assistant-eval-runner.svg.
 /// </summary>
 public static class EvalRun
@@ -43,25 +45,45 @@ public static class EvalRun
         var models = EvalModels.Current ?? throw new InvalidOperationException("No eval model is configured.");
         var evalCase = set.Cases[caseId];
 
-        // 1. Seed: the case file's balances, found by meaning with the real embedding model, behind
-        // the whole assistant: the team lead and both sub-agents (no stock data here).
+        // 1. Seed: the case file's balances, found by meaning with the real embedding model.
+        var clock = new FixedClock(set.Today);
         var embeddings = new TextEmbeddings(models.Embeddings, NullLogger<TextEmbeddings>.Instance);
-        // An unknown EVAL_PROMPT_VERSION throws here and fails the case.
-        var graph = EvalGraph.Build(
-            models.Chat, models.ChatModel, models.PromptVersion, new FixedClock(set.Today),
-            new InMemorySemanticSearch(set.Balances, embeddings), new InMemoryBalanceRepository(set.Balances),
-            new InMemoryStockStore([], []));
-        var chat = graph.Lead;
-        var tools = graph.BalanceTools;
+        var search = new InMemorySemanticSearch(set.Balances, embeddings);
+        var repository = new InMemoryBalanceRepository(set.Balances);
 
-        // 2. Ask, as the case file's user, through the lead.
+        RecordingToolRunner tools;
+        Func<CancellationToken, Task<string>> ask;
+        string promptVersion;
+        if (set.ThroughLead)
+        {
+            // The whole assistant: the team lead and both sub-agents, the stock agent over the shared
+            // stock seed. An unknown EVAL_PROMPT_VERSION throws here and fails the case.
+            var seed = StockSeed.Shared;
+            var graph = EvalGraph.Build(
+                models.Chat, models.ChatModel, models.PromptVersion, clock, search, repository,
+                new InMemoryStockStore(seed.Days, seed.News, seed.FxRates));
+            tools = graph.BalanceTools;
+            promptVersion = graph.Lead.PromptFor(models.ChatModel).Version;
+            ask = async token => (await graph.Lead.AskAsync(models.ChatModel, set.User, evalCase.Question, [], token)).Answer;
+        }
+        else
+        {
+            // The accounts agent alone, as the lead calls it: the user's oid set in code, the
+            // question as the lead would write it (self-contained, dates explicit).
+            tools = new RecordingToolRunner(new AssistantTools(search, repository));
+            var agent = new AccountsAgent(models.Chat, models.ChatModel, tools, clock, NullLogger<AccountsAgent>.Instance);
+            promptVersion = agent.Prompt.Version;
+            ask = async token => (await agent.AskAsync(evalCase.Question, new AgentCaller(set.User), token)).Answer;
+        }
+
+        // 2. Ask, as the case file's user.
         var watch = Stopwatch.StartNew();
         string answer = "";
         string? error = null;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            answer = (await chat.AskAsync(models.ChatModel, set.User, evalCase.Question, [], timeout.Token)).Answer;
+            answer = await ask(timeout.Token);
         }
         catch (Exception e)
         {
@@ -70,10 +92,11 @@ public static class EvalRun
         watch.Stop();
 
         // 3. Exact checks.
+        var calls = tools.Calls;
         var checks = error is null
-            ? set.Kind == "golden"
-                ? EvalChecks.Golden(set, evalCase, answer, tools.Calls)
-                : EvalChecks.Safety(set, evalCase, answer, tools.Calls)
+            ? set.IsGolden
+                ? EvalChecks.Golden(set, evalCase, answer, calls)
+                : EvalChecks.Safety(set, evalCase, answer, calls)
             : [];
 
         var result = new EvalResult(
@@ -81,14 +104,14 @@ public static class EvalRun
             caseId,
             evalCase.Question,
             answer,
-            tools.Calls.Select(c => (object)new { name = c.Name, arguments = ParseOrText(c.Arguments), result = ParseOrText(c.Result) }).ToList(),
-            string.Join("\n", tools.Calls.Select(c => c.Result)),
+            ToolCalls(calls),
+            string.Join("\n", calls.Select(c => c.Result)),
             checks,
             error is null && checks.All(c => c.Passed),
             error,
             models.Provider,
             models.ChatModel,
-            chat.PromptFor(models.ChatModel).Version,
+            promptVersion,
             set.Today.ToString("yyyy-MM-dd"),
             watch.ElapsedMilliseconds,
             evalCase.Raw);
@@ -97,6 +120,10 @@ public static class EvalRun
         Append(set.Kind, result);
         return result;
     }
+
+    /// <summary>The tool calls as the results file keeps them: name, arguments and result, as JSON where they are.</summary>
+    internal static List<object> ToolCalls(IReadOnlyList<ToolCallRecord> calls) =>
+        calls.Select(c => (object)new { name = c.Name, arguments = ParseOrText(c.Arguments), result = ParseOrText(c.Result) }).ToList();
 
     internal static void Append(string set, EvalResult result)
     {

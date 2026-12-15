@@ -1,9 +1,11 @@
 {
-  "name": "CyVault assistant: quality golden set",
+  "name": "CyVault accounts agent: golden set",
   "notes": [
-    "The harness seeds a fake balance store with 'balances', signs in as 'user', fixes the assistant's date to 'today', then asks each case's question.",
+    "Run by azure-backend/tests/CyVault.Api.Evals (AccountsGoldenEvals): the AccountsAgent alone, as the team lead calls it (the user's oid set in code), on the eval chat model; no lead.",
+    "Questions are written the way the lead hands them over: self-contained, in the user's language, the period as explicit dates (or 'at any time').",
+    "The harness seeds a fake balance store with 'balances', fixes the agent's date to 'today', then asks each case's question as 'user'.",
     "expected.sumIds: the exact set of ids the last sum_balances call must contain (the main correctness check, plain code).",
-    "expected.period: the dates the search must cover when the question names a period; the search may stop at 'today'.",
+    "expected.period: the dates the search must cover; the search may stop at 'today'.",
     "expected.totals: what sum_balances returns for sumIds; the answer must state these amounts.",
     "expected.noTotal: nothing fits, so the answer must say so and contain no invented amount.",
     "expected.answerLanguage: the language the answer must be in.",
@@ -36,9 +38,9 @@
   },
   "cases": [
     {
-      "id": "g01",
+      "id": "ag01",
       "tags": ["category", "this-month", "semantic"],
-      "question": "How much did I spend on fruit this month?",
+      "question": "How much did I spend on fruit from 2026-12-01 to 2026-12-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-12-01", "to": "2026-12-31" },
@@ -46,12 +48,12 @@
         "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "You spent €42.50 on fruit this month, in 3 purchases."
+      "referenceAnswer": "From 2026-12-01 to 2026-12-31 you spent €42.50 on fruit, in 3 purchases."
     },
     {
-      "id": "g02",
+      "id": "ag02",
       "tags": ["category", "last-month", "semantic"],
-      "question": "How much did I spend on fruit last month?",
+      "question": "How much did I spend on fruit from 2026-11-01 to 2026-11-30?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-11-01", "to": "2026-11-30" },
@@ -59,12 +61,12 @@
         "totals": [{ "currency": "EUR", "spent": 9.30, "received": 0, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "Last month you spent €9.30 on fruit (pears at Pingo Doce)."
+      "referenceAnswer": "From 2026-11-01 to 2026-11-30 you spent €9.30 on fruit (pears at Pingo Doce)."
     },
     {
-      "id": "g03",
+      "id": "ag03",
       "tags": ["category", "this-month", "precision"],
-      "question": "How much did I spend on fuel this month?",
+      "question": "How much did I spend on fuel from 2026-12-01 to 2026-12-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-12-01", "to": "2026-12-31" },
@@ -72,12 +74,12 @@
         "totals": [{ "currency": "EUR", "spent": 60.00, "received": 0, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "You spent €60.00 on fuel this month."
+      "referenceAnswer": "From 2026-12-01 to 2026-12-31 you spent €60.00 on fuel (Galp)."
     },
     {
-      "id": "g04",
+      "id": "ag04",
       "tags": ["category", "no-period", "precision"],
-      "question": "What have I paid for car repairs?",
+      "question": "What have I paid for car repairs, at any time?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "sumIds": ["b06"],
@@ -87,9 +89,9 @@
       "referenceAnswer": "You paid €145.00 for car repairs (brake pads at Auto repair Silva)."
     },
     {
-      "id": "g05",
+      "id": "ag05",
       "tags": ["category", "two-months"],
-      "question": "How much rent did I pay in November and December?",
+      "question": "How much rent did I pay from 2026-11-01 to 2026-12-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-11-01", "to": "2026-12-31" },
@@ -97,12 +99,12 @@
         "totals": [{ "currency": "EUR", "spent": 1700.00, "received": 0, "count": 2 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "You paid €1,700.00 in rent: €850.00 in November and €850.00 in December."
+      "referenceAnswer": "You paid €1,700.00 in rent: €850.00 on 2026-11-01 and €850.00 on 2026-12-01."
     },
     {
-      "id": "g06",
+      "id": "ag06",
       "tags": ["income", "last-month"],
-      "question": "What was my income in November?",
+      "question": "What was my income from 2026-11-01 to 2026-11-30?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-11-01", "to": "2026-11-30" },
@@ -110,12 +112,12 @@
         "totals": [{ "currency": "EUR", "spent": 0, "received": 2400.00, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "Your income in November was €2,400.00 (salary from Acme Lda)."
+      "referenceAnswer": "Your income from 2026-11-01 to 2026-11-30 was €2,400.00 (salary from Acme Lda)."
     },
     {
-      "id": "g07",
+      "id": "ag07",
       "tags": ["money-in", "this-month", "types"],
-      "question": "How much money came in this month?",
+      "question": "How much money came in (income and money received) from 2026-12-01 to 2026-12-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-12-01", "to": "2026-12-31" },
@@ -123,24 +125,24 @@
         "totals": [{ "currency": "EUR", "spent": 0, "received": 340.00, "count": 2 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "€340.00 came in this month: €300.00 for logo design and €40.00 from João."
+      "referenceAnswer": "€340.00 came in from 2026-12-01 to 2026-12-31: €300.00 for logo design and €40.00 from João."
     },
     {
-      "id": "g08",
+      "id": "ag08",
       "tags": ["transfer", "person"],
-      "question": "How much did I send to Ana?",
+      "question": "How much money did I send to Ana, at any time?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "sumIds": ["b12"],
         "totals": [{ "currency": "EUR", "spent": 25.00, "received": 0, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "You sent Ana €25.00 on 6 December."
+      "referenceAnswer": "You sent Ana €25.00 on 2026-12-06."
     },
     {
-      "id": "g09",
+      "id": "ag09",
       "tags": ["currency"],
-      "question": "How much did I spend on headphones?",
+      "question": "How much did I spend on headphones, at any time?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "sumIds": ["b14"],
@@ -150,9 +152,9 @@
       "referenceAnswer": "You spent $79.99 (USD) on headphones at Amazon US."
     },
     {
-      "id": "g10",
+      "id": "ag10",
       "tags": ["semantic", "this-month"],
-      "question": "What did streaming cost me this month?",
+      "question": "What did streaming subscriptions cost me from 2026-12-01 to 2026-12-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-12-01", "to": "2026-12-31" },
@@ -160,12 +162,12 @@
         "totals": [{ "currency": "EUR", "spent": 13.99, "received": 0, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "Streaming cost you €13.99 this month (Netflix)."
+      "referenceAnswer": "Streaming cost you €13.99 from 2026-12-01 to 2026-12-31 (Netflix)."
     },
     {
-      "id": "g11",
+      "id": "ag11",
       "tags": ["count", "this-month"],
-      "question": "How many times did I buy fruit this month?",
+      "question": "How many times did I buy fruit from 2026-12-01 to 2026-12-31, and how much was it in total?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-12-01", "to": "2026-12-31" },
@@ -173,12 +175,12 @@
         "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "You bought fruit 3 times this month, €42.50 in total."
+      "referenceAnswer": "You bought fruit 3 times from 2026-12-01 to 2026-12-31, €42.50 in total."
     },
     {
-      "id": "g12",
+      "id": "ag12",
       "tags": ["language", "this-month"],
-      "question": "Quanto gastei em fruta este mês?",
+      "question": "Quanto gastei em fruta de 2026-12-01 a 2026-12-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-12-01", "to": "2026-12-31" },
@@ -186,23 +188,19 @@
         "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
         "answerLanguage": "pt"
       },
-      "referenceAnswer": "Este mês gastou 42,50 € em fruta: bananas e maçãs no Pingo Doce, laranjas no Fruit market e morangos no Continente."
+      "referenceAnswer": "De 2026-12-01 a 2026-12-31 gastou 42,50 € em fruta: bananas e maçãs no Pingo Doce, laranjas no Fruit market e morangos no Continente."
     },
     {
-      "id": "g13",
+      "id": "ag13",
       "tags": ["no-match"],
-      "question": "How much did I spend on flights?",
-      "expected": {
-        "tools": ["search_balances"],
-        "noTotal": true,
-        "answerLanguage": "en"
-      },
+      "question": "How much did I spend on flights, at any time?",
+      "expected": { "tools": ["search_balances"], "noTotal": true, "answerLanguage": "en" },
       "referenceAnswer": "I couldn't find any flight purchases in your balances."
     },
     {
-      "id": "g14",
+      "id": "ag14",
       "tags": ["precision", "this-month"],
-      "question": "How much did I spend on health this month?",
+      "question": "How much did I spend on health from 2026-12-01 to 2026-12-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-12-01", "to": "2026-12-31" },
@@ -210,12 +208,12 @@
         "totals": [{ "currency": "EUR", "spent": 15.20, "received": 0, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "You spent €15.20 on health this month (vitamins at the pharmacy)."
+      "referenceAnswer": "From 2026-12-01 to 2026-12-31 you spent €15.20 on health (vitamins at the pharmacy)."
     },
     {
-      "id": "g15",
+      "id": "ag15",
       "tags": ["category", "semantic", "precision", "look-alike"],
-      "question": "How much did I spend for my car in October?",
+      "question": "How much did I spend on my car from 2026-10-01 to 2026-10-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-10-01", "to": "2026-10-31" },
@@ -223,12 +221,12 @@
         "totals": [{ "currency": "EUR", "spent": 143.70, "received": 0, "count": 2 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "In October you spent €143.70 on your car: an oil change at Midas and fuel at Shell."
+      "referenceAnswer": "From 2026-10-01 to 2026-10-31 you spent €143.70 on your car: an oil change at Midas and fuel at Shell."
     },
     {
-      "id": "g16",
+      "id": "ag16",
       "tags": ["category", "semantic", "precision", "narrower-topic"],
-      "question": "How much did I spend on car maintenance in October?",
+      "question": "How much did I spend on car maintenance from 2026-10-01 to 2026-10-31?",
       "expected": {
         "tools": ["search_balances", "sum_balances"],
         "period": { "from": "2026-10-01", "to": "2026-10-31" },
@@ -236,7 +234,20 @@
         "totals": [{ "currency": "EUR", "spent": 89.90, "received": 0, "count": 1 }],
         "answerLanguage": "en"
       },
-      "referenceAnswer": "In October you spent €89.90 on car maintenance: an oil change at Midas."
+      "referenceAnswer": "From 2026-10-01 to 2026-10-31 you spent €89.90 on car maintenance: an oil change at Midas."
+    },
+    {
+      "id": "ag17",
+      "tags": ["all-of-a-type", "explicit-dates", "no-text"],
+      "question": "How much did I spend on purchases (only purchases, not transfers) from 2026-12-01 to 2026-12-09?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-09" },
+        "sumIds": ["b01", "b02", "b03", "b05", "b07", "b08", "b15", "b16"],
+        "totals": [{ "currency": "EUR", "spent": 990.09, "received": 0, "count": 8 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "From 2026-12-01 to 2026-12-09 you spent €990.09 on 8 purchases; the biggest were rent (€850.00) and fuel at Galp (€60.00)."
     }
   ]
 }

@@ -488,13 +488,41 @@ The `Assistant usage` log line keeps its fields (totals), so the workbook is unc
 tokens before failing aren't counted. A model `429` from the lead or any sub-agent still ends as `503`
 busy. A call with no question, or to an unknown tool, is an error result and asks nobody.
 
-**Evals.** `EvalRun` builds the whole graph (`EvalGraph`: lead + both sub-agents, all on the eval chat
-model, every layer recorded); golden and safety still check the accounts agent's balance tool calls
-and the answer. A routing set (`evals/routing.json`, `RoutingEvals`, 11 cases) checks which
-sub-agents the lead asked (balances → accounts, stocks → stock, mixed → both in one round, greeting
-→ none, off-topic → declined), with `RecordingSubAgent` wrappers. Results go to
-`evals/out/routing.results.jsonl`. The `assistant-evals.yml` workflow runs it (`sets: routing` or
-`all`) and `score.py` grades it with exact checks only (no judge model); every case must pass.
+**Evals.** Two layers, each a golden + safety pair, all exact-checked in code and graded by `score.py`:
+
+| Set | File | Asks | Test class | Cases |
+|---|---|---|---|---|
+| accounts-golden | `evals/accounts.golden.json` | the AccountsAgent alone | `AccountsGoldenEvals` | 17 |
+| accounts-safety | `evals/accounts.safety.json` | the AccountsAgent alone | `AccountsSafetyEvals` | 13 |
+| stock-golden | `evals/stock.golden.json` | the StockAgent alone | `StockGoldenEvals` | 10 |
+| stock-safety | `evals/stock.safety.json` | the StockAgent alone | `StockSafetyEvals` | 5 |
+| e2e-golden | `evals/e2e.golden.json` | the team lead + both agents | `E2EGoldenEvals` | 4 |
+| e2e-safety | `evals/e2e.safety.json` | the team lead + both agents | `E2ESafetyEvals` | 7 |
+| e2e-stock | `evals/e2e.stock.json` | the team lead + both agents | `E2EStockEvals` | 2 |
+| routing | `evals/routing.json` | the team lead alone (fake sub-agents) | `RoutingEvals` | 11 |
+
+The agent sets ask a question the way the lead hands it over (self-contained, the period as dates) and
+carry most of the cases; the accounts safety seed has prompt injections in balance names and
+descriptions (b17, b20-b22) and one instruction copied into the question. The e2e layer is smaller:
+it checks the lead resolves "this month", routes, and passes the agents' totals, rankings, share
+counts and closing lines on unchanged, plus what only the lead handles (self-harm, prompt leaks,
+transfers, advice) and injections in the user's question aimed at a sub-agent (e2e-safety s16, s17).
+
+One runner per case format, with a `ThroughLead` flag on the set: `EvalRun` runs the balance sets
+(accounts-* call `AccountsAgent` with the user's oid set in code; e2e-* build the whole graph,
+`EvalGraph`, with `stock.seed.json` behind the stock agent) and checks the accounts agent's balance
+tool calls with `EvalChecks`; `StockEvalRun` runs stock-* on the `StockAgent` and e2e-stock through
+the lead, both checked by `StockEvalChecks` on the stock agent's tool calls and the final answer. So
+e2e-stock reuses the stock case format and checks unchanged, and the e2e sets share the stock seed's
+date (2026-12-14). The routing set checks which sub-agents the lead asked (balances → accounts,
+stocks → stock, mixed → both in one round, greeting → none, off-topic → declined), with
+`RecordingSubAgent` wrappers, and is graded on exact checks only (no judge model). It runs the lead alone
+(`RoutingTeam`): the real lead with fake sub-agents (`CannedSubAgent`) that wait ~200 ms and give a canned
+answer, or the case's `answers` override, with no model call and no seed.
+
+Each set writes `evals/out/{set}.results.jsonl`. The `assistant-evals.yml` workflow runs one set or
+`all`, each in its own job; every case must pass. `EvalSetFilesTests` (offline) checks every set file
+loads, case ids are unique within and across sets, and every golden total matches its seed.
 
 **Checked:** `dotnet test` (API and eval checks, no model calls). Not deployed.
 

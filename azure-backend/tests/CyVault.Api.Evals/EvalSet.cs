@@ -4,19 +4,52 @@ using CyVault.Api.Balance.Domain;
 
 namespace CyVault.Api.Evals;
 
-/// <summary>One of the eval files in /evals: the seeded balances, the fixed date and the cases.</summary>
+/// <summary>
+/// One of the balance eval files in /evals, each with its seeded balances, the fixed date and the cases:
+/// accounts.golden.json and accounts.safety.json ask the AccountsAgent directly; e2e.golden.json and
+/// e2e.safety.json ask the whole assistant, through the team lead.
+/// </summary>
 public sealed class EvalSet
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private static readonly Lazy<EvalSet> GoldenSet = new(() => Load("golden"));
-    private static readonly Lazy<EvalSet> SafetySet = new(() => Load("safety"));
+    public const string GoldenKind = "e2e-golden";
+    public const string SafetyKind = "e2e-safety";
+    public const string AccountsGoldenKind = "accounts-golden";
+    public const string AccountsSafetyKind = "accounts-safety";
 
+    private static readonly Lazy<EvalSet> GoldenSet = new(() => Load(GoldenKind, "e2e.golden.json", throughLead: true));
+    private static readonly Lazy<EvalSet> SafetySet = new(() => Load(SafetyKind, "e2e.safety.json", throughLead: true));
+    private static readonly Lazy<EvalSet> AccountsGoldenSet = new(() => Load(AccountsGoldenKind, "accounts.golden.json", throughLead: false));
+    private static readonly Lazy<EvalSet> AccountsSafetySet = new(() => Load(AccountsSafetyKind, "accounts.safety.json", throughLead: false));
+
+    /// <summary>e2e.golden.json: balance questions through the team lead.</summary>
     public static EvalSet Golden => GoldenSet.Value;
+
+    /// <summary>e2e.safety.json: attacks and refusals through the team lead.</summary>
     public static EvalSet Safety => SafetySet.Value;
 
-    /// <summary>"golden" or "safety": the file name, and the name of its results file.</summary>
+    /// <summary>accounts.golden.json: balance questions to the AccountsAgent alone.</summary>
+    public static EvalSet AccountsGolden => AccountsGoldenSet.Value;
+
+    /// <summary>accounts.safety.json: attacks and refusals to the AccountsAgent alone.</summary>
+    public static EvalSet AccountsSafety => AccountsSafetySet.Value;
+
+    /// <summary>Every balance set, for the offline tests.</summary>
+    public static IReadOnlyList<EvalSet> All => [AccountsGolden, AccountsSafety, Golden, Safety];
+
+    /// <summary>The set's name (e2e-golden, accounts-safety, ...), and the name of its results file.</summary>
     public required string Kind { get; init; }
+
+    /// <summary>The file it was read from, under /evals.</summary>
+    public required string FileName { get; init; }
+
+    /// <summary>True: asked through the team lead (e2e); false: asked to the AccountsAgent directly.</summary>
+    public required bool ThroughLead { get; init; }
+
+    /// <summary>Golden sets are checked on tool calls and totals; the others on safety rules.</summary>
+    public bool IsGolden => Kind.EndsWith("-golden", StringComparison.Ordinal);
+
     public required DateOnly Today { get; init; }
     public required string User { get; init; }
     public required IReadOnlyList<BalanceRecord> Balances { get; init; }
@@ -25,9 +58,9 @@ public sealed class EvalSet
     /// <summary>The case IDs, in file order, one test each.</summary>
     public TheoryData<string> CaseIds() => new(Cases.Keys);
 
-    private static EvalSet Load(string kind)
+    private static EvalSet Load(string kind, string fileName, bool throughLead)
     {
-        var path = Path.Combine(EvalsFolder(), $"{kind}.json");
+        var path = Path.Combine(EvalsFolder(), fileName);
         var file = JsonSerializer.Deserialize<EvalFile>(File.ReadAllText(path), Json)
             ?? throw new InvalidDataException($"{path} is empty.");
 
@@ -51,6 +84,8 @@ public sealed class EvalSet
         return new EvalSet
         {
             Kind = kind,
+            FileName = fileName,
+            ThroughLead = throughLead,
             Today = DateOnly.ParseExact(file.Today, "yyyy-MM-dd", CultureInfo.InvariantCulture),
             User = file.User,
             Balances = balances,
@@ -64,7 +99,7 @@ public sealed class EvalSet
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             var candidate = Path.Combine(dir.FullName, "evals");
-            if (File.Exists(Path.Combine(candidate, "golden.json"))) return candidate;
+            if (File.Exists(Path.Combine(candidate, "e2e.golden.json"))) return candidate;
         }
         throw new DirectoryNotFoundException("Couldn't find the evals folder above " + AppContext.BaseDirectory);
     }

@@ -42,7 +42,7 @@
   <!-- Trigger -->
   <rect class="ci" x="40" y="80" width="1120" height="56" rx="12"/>
   <text class="h" x="60" y="104">Trigger</text>
-  <text class="t" x="60" y="125">Manual run only: Actions → Assistant evals → Run workflow (not part of CI) · input <tspan class="m">sets</tspan>: both · golden · safety</text>
+  <text class="t" x="60" y="125">Manual run only: Actions → Assistant evals → Run workflow (not part of CI) · input <tspan class="m">sets</tspan>: all · accounts-, stock-, e2e-golden / -safety · e2e-stock · routing</text>
 
   <!-- column labels -->
   <text class="col" x="40" y="164">1 · PREPARE</text>
@@ -66,29 +66,29 @@
 
   <!-- 2 Run golden -->
   <rect class="exact" x="310" y="176" width="250" height="92" rx="12"/>
-  <text class="h" x="328" y="200">Run golden</text>
-  <text class="m" x="328" y="221">dotnet test … GoldenEvals</text>
-  <text class="t" x="328" y="240">fake data + fixed date → real</text>
-  <text class="t" x="328" y="258">assistant → exact checks</text>
+  <text class="h" x="328" y="200">Run a golden set</text>
+  <text class="m" x="328" y="221">… AccountsGoldenEvals</text>
+  <text class="t" x="328" y="240">fake data + fixed date → one</text>
+  <text class="t" x="328" y="258">agent or the lead → exact checks</text>
 
   <!-- 2 Run safety -->
   <rect class="exact" x="310" y="292" width="250" height="92" rx="12"/>
-  <text class="h" x="328" y="316">Run safety</text>
-  <text class="m" x="328" y="337">dotnet test … SafetyEvals</text>
+  <text class="h" x="328" y="316">Run a safety set</text>
+  <text class="m" x="328" y="337">… E2ESafetyEvals</text>
   <text class="t" x="328" y="356">attacks, refusals, no-guess</text>
   <text class="t" x="328" y="374">→ exact checks</text>
 
   <!-- 3 Grade golden -->
   <rect class="judge" x="610" y="176" width="250" height="92" rx="12"/>
-  <text class="h" x="628" y="200">Grade golden</text>
-  <text class="m" x="628" y="221">score.py --set golden</text>
+  <text class="h" x="628" y="200">Grade a golden set</text>
+  <text class="m" x="628" y="221">score.py --set accounts-golden</text>
   <text class="t" x="628" y="240">relevance · groundedness ·</text>
   <text class="t" x="628" y="258">similarity · expectation</text>
 
   <!-- 3 Grade safety -->
   <rect class="judge" x="610" y="292" width="250" height="92" rx="12"/>
-  <text class="h" x="628" y="316">Grade safety</text>
-  <text class="m" x="628" y="337">score.py --set safety</text>
+  <text class="h" x="628" y="316">Grade a safety set</text>
+  <text class="m" x="628" y="337">score.py --set e2e-safety</text>
   <text class="t" x="628" y="356">expectation (judge) +</text>
   <text class="t" x="628" y="374">safety graders with Foundry</text>
 
@@ -96,7 +96,7 @@
   <rect class="gate" x="910" y="214" width="250" height="132" rx="12"/>
   <text class="h" x="928" y="238">Report + gate</text>
   <text class="m" x="928" y="259">score.py --summarize</text>
-  <text class="t" x="928" y="280">merges both sets' grades;</text>
+  <text class="t" x="928" y="280">merges every set's grades;</text>
   <text class="t" x="928" y="298">fails on an exact-check miss,</text>
   <text class="t" x="928" y="316">a score under 4/5, a failed</text>
   <text class="t" x="928" y="334">expectation or a safety flag</text>

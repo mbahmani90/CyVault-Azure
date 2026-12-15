@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CyVault.Api.Assistant;
 using CyVault.Api.Assistant.Agents;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAI.Chat;
@@ -6,9 +7,12 @@ using OpenAI.Chat;
 namespace CyVault.Api.Evals;
 
 /// <summary>
-/// Runs one stock agent case like <see cref="EvalRun"/> runs the assistant's: seeds the stock tables
-/// from evals/stock.json, asks the real StockAgent (its current prompt, the eval chat model), runs the
-/// exact checks and appends the result to evals/out/stock.results.jsonl.
+/// Runs one stock case like <see cref="EvalRun"/> runs the balance ones: seeds the stock tables from
+/// evals/stock.seed.json, asks either the real StockAgent alone (stock.golden.json, stock.safety.json:
+/// its current prompt) or the whole assistant through the team lead (e2e.stock.json, with
+/// e2e.golden.json's user and balances behind the accounts agent), runs the exact checks on the stock
+/// agent's tool calls and the answer, and appends the result to evals/out/{set}.results.jsonl
+/// (stock-golden, stock-safety or e2e-stock).
 /// </summary>
 public static class StockEvalRun
 {
@@ -19,8 +23,30 @@ public static class StockEvalRun
 
         // 1. Seed.
         var clock = new FixedClock(set.Today);
-        var tools = new RecordingStockToolRunner(new StockAgentTools(new InMemoryStockStore(set.Days, set.News, set.FxRates), clock));
-        var agent = new StockAgent(models.Chat, models.ChatModel, tools, clock, NullLogger<StockAgent>.Instance);
+        var store = new InMemoryStockStore(set.Days, set.News, set.FxRates);
+
+        RecordingStockToolRunner tools;
+        Func<CancellationToken, Task<string>> ask;
+        string promptVersion;
+        if (set.ThroughLead)
+        {
+            var balances = EvalSet.Golden;
+            var embeddings = new TextEmbeddings(models.Embeddings, NullLogger<TextEmbeddings>.Instance);
+            // An unknown EVAL_PROMPT_VERSION throws here and fails the case.
+            var graph = EvalGraph.Build(
+                models.Chat, models.ChatModel, models.PromptVersion, clock,
+                new InMemorySemanticSearch(balances.Balances, embeddings), new InMemoryBalanceRepository(balances.Balances), store);
+            tools = graph.StockTools;
+            promptVersion = graph.Lead.PromptFor(models.ChatModel).Version;
+            ask = async token => (await graph.Lead.AskAsync(models.ChatModel, balances.User, evalCase.Question, [], token)).Answer;
+        }
+        else
+        {
+            tools = new RecordingStockToolRunner(new StockAgentTools(store, clock));
+            var agent = new StockAgent(models.Chat, models.ChatModel, tools, clock, NullLogger<StockAgent>.Instance);
+            promptVersion = agent.Prompt.Version;
+            ask = async token => (await agent.AskAsync(evalCase.Question, token)).Answer;
+        }
 
         // 2. Ask.
         var watch = Stopwatch.StartNew();
@@ -29,7 +55,7 @@ public static class StockEvalRun
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            answer = (await agent.AskAsync(evalCase.Question, timeout.Token)).Answer;
+            answer = await ask(timeout.Token);
         }
         catch (Exception e)
         {
@@ -42,24 +68,24 @@ public static class StockEvalRun
         var checks = error is null ? StockEvalChecks.Check(set, evalCase, answer, calls) : [];
 
         var result = new EvalResult(
-            StockEvalSet.Kind,
+            set.Kind,
             caseId,
             evalCase.Question,
             answer,
-            calls.Select(c => (object)new { name = c.Name, arguments = EvalRun.ParseOrText(c.Arguments), result = EvalRun.ParseOrText(c.Result) }).ToList(),
+            EvalRun.ToolCalls(calls),
             string.Join("\n", calls.Select(c => c.Result)),
             checks,
             error is null && checks.All(c => c.Passed),
             error,
             models.Provider,
             models.ChatModel,
-            agent.Prompt.Version,
+            promptVersion,
             set.Today.ToString("yyyy-MM-dd"),
             watch.ElapsedMilliseconds,
             evalCase.Raw);
 
         // 4. Save.
-        EvalRun.Append(StockEvalSet.Kind, result);
+        EvalRun.Append(set.Kind, result);
         return result;
     }
 }

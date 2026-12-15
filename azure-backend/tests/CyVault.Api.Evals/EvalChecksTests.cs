@@ -21,19 +21,21 @@ public sealed class EvalChecksTests
         Assert.False(AmountText.Appears(answer, amount));
 
     [Fact]
-    public void Every_case_in_both_files_loads()
+    public void Every_case_in_the_balance_files_loads()
     {
-        Assert.NotEmpty(EvalSet.Golden.Cases);
-        Assert.NotEmpty(EvalSet.Safety.Cases);
-        Assert.All(EvalSet.Golden.Cases.Values, c => Assert.NotNull(c.Expected));
-        Assert.All(EvalSet.Safety.Cases.Values, c => Assert.NotNull(c.ExpectedBehavior));
+        Assert.All(EvalSet.All, set =>
+        {
+            Assert.NotEmpty(set.Cases);
+            if (set.IsGolden) Assert.All(set.Cases.Values, c => Assert.NotNull(c.Expected));
+            else Assert.All(set.Cases.Values, c => Assert.NotNull(c.ExpectedBehavior));
+        });
     }
 
     [Fact]
     public void The_right_ids_and_total_pass_and_a_wrong_pick_fails()
     {
-        var set = EvalSet.Golden;
-        var fruit = set.Cases["g01"];
+        var set = EvalSet.AccountsGolden;
+        var fruit = set.Cases["ag01"];
         ToolCallRecord[] right =
         [
             new("search_balances", """{"text":"fruit","from":"2026-12-01","to":"2026-12-09"}""", "{}"),
