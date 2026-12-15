@@ -9,7 +9,7 @@ namespace CyVault.Api.Evals;
 /// <summary>
 /// Runs one stock case like <see cref="EvalRun"/> runs the balance ones: seeds the stock tables from
 /// evals/stock.seed.json, asks either the real StockAgent alone (stock.golden.json, stock.safety.json:
-/// its current prompt) or the whole assistant through the team lead (e2e.stock.json, with
+/// its current prompt, or a stock-* EVAL_PROMPT_VERSION) or the whole assistant through the team lead (e2e.stock.json, with
 /// e2e.golden.json's user and balances behind the accounts agent), runs the exact checks on the stock
 /// agent's tool calls and the answer, and appends the result to evals/out/{set}.results.jsonl
 /// (stock-golden, stock-safety or e2e-stock).
@@ -43,7 +43,10 @@ public static class StockEvalRun
         else
         {
             tools = new RecordingStockToolRunner(new StockAgentTools(store, clock));
-            var agent = new StockAgent(models.Chat, models.ChatModel, tools, clock, NullLogger<StockAgent>.Instance);
+            // A stock-* EVAL_PROMPT_VERSION is the agent's prompt; a lead or accounts one leaves it on its
+            // default; an unknown one throws here and fails the case.
+            var forced = EvalPromptVersions.Resolve(models.PromptVersion).Stock;
+            var agent = new StockAgent(models.Chat, models.ChatModel, tools, clock, NullLogger<StockAgent>.Instance, forced);
             promptVersion = agent.Prompt.Version;
             ask = async token => (await agent.AskAsync(evalCase.Question, token)).Answer;
         }

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The prompt drafter and gate (steps 4 and 6 of lane B, docs/azure/assistant-feedback-to-evals.svg):
+    drafts a new prompt version from an agent's failing training cases, gates it against the default on
+    the eval results, and promotes it. Run by the GitHub prompt workflow, one job per agent.
+    See docs/azure/ai-assistant-implementation.md ("Prompt drafter and gate").
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- As in CyVault.Api: the shared framework's copies win over older NuGet ones. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The prompt catalogs, tool sets and fingerprints; Azure.AI.OpenAI and Azure.Identity come with it. -->
+    <ProjectReference Include="..\..\src\CyVault.Api\CyVault.Api.csproj" />
+  </ItemGroup>
+
+</Project>

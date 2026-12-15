@@ -77,17 +77,17 @@ public sealed class AssistantUsageTests
     public void Every_prompt_version_keeps_its_fingerprint()
     {
         // Changed the instructions or a tool definition? Never edit a released version: add a new
-        // one to AssistantPrompts.All and put its name and fingerprint here.
-        var expected = new Dictionary<string, string>
-        {
-            ["lead-v1"] = "64056b4e16e9a7c50e6fa97f0de351b497dab7bf44d0b0835cd6ec766e00a011",
-            ["lead-v2"] = "7981b4ffd73a8ec759eab4e49f95e94ebbded958f6f16e5f4ad82e41ddca5f26",
-            ["lead-v3"] = "e75e167c57954bbc1d9da5940b97184078db44d3189b2e8f3616883935478685",
-        };
-
-        Assert.Equal(
-            expected.OrderBy(e => e.Key),
-            AssistantPrompts.All.ToDictionary(e => e.Key, e => e.Value.Fingerprint()).OrderBy(e => e.Key));
+        // one to Prompts/lead/ and its name and fingerprint to Prompts/lead/fingerprints.json (the
+        // prompt drafter's promote does both).
+        PromptFingerprints.AssertPinned(
+            "lead",
+            AssistantPrompts.All,
+            new Dictionary<string, string>
+            {
+                ["lead-v1"] = "64056b4e16e9a7c50e6fa97f0de351b497dab7bf44d0b0835cd6ec766e00a011",
+                ["lead-v2"] = "7981b4ffd73a8ec759eab4e49f95e94ebbded958f6f16e5f4ad82e41ddca5f26",
+                ["lead-v3"] = "e75e167c57954bbc1d9da5940b97184078db44d3189b2e8f3616883935478685",
+            });
     }
 
     [Fact]

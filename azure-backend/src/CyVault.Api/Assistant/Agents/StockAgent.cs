@@ -13,8 +13,10 @@ namespace CyVault.Api.Assistant.Agents;
 /// </summary>
 /// <param name="client">The chat client for <paramref name="model"/>; null where no model is set up (local runs).</param>
 /// <param name="model">The allowlist id the usage is recorded under (StockAgent:Model, else the assistant's default).</param>
+/// <param name="forcedPrompt">A version of its prompt to use instead of the default; only the evals pass one.</param>
 public sealed class StockAgent(
-    ChatClient? client, string model, IStockToolRunner tools, TimeProvider clock, ILogger<StockAgent> logger)
+    ChatClient? client, string model, IStockToolRunner tools, TimeProvider clock, ILogger<StockAgent> logger,
+    AssistantPrompt? forcedPrompt = null)
     : AgentLoop<AgentCaller>(logger), ISubAgent
 {
     /// <summary>The name the team lead knows it by: its tool is ask_stock_agent.</summary>
@@ -30,8 +32,8 @@ public sealed class StockAgent(
     /// <summary>False where no model is set up, as in local runs against Azurite.</summary>
     public bool IsConfigured => client is not null;
 
-    /// <summary>The prompt the agent sends.</summary>
-    public AssistantPrompt Prompt => StockAgentPrompts.Current;
+    /// <summary>The prompt the agent sends: the one given (the evals' EVAL_PROMPT_VERSION), else <see cref="StockAgentPrompts.Current"/>.</summary>
+    public AssistantPrompt Prompt => forcedPrompt ?? StockAgentPrompts.Current;
 
     /// <summary>The answer to <paramref name="question"/>, with the tokens all its model calls used.</summary>
     public Task<SubAgentResult> AskAsync(string question, CancellationToken cancellationToken) =>

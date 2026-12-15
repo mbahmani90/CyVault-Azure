@@ -7,7 +7,7 @@ namespace CyVault.Api.Evals;
 
 /// <summary>
 /// The team lead alone, for the routing set: the real <see cref="AssistantChat"/> on the eval chat model
-/// (EVAL_PROMPT_VERSION picks its prompt) with canned sub-agents (<see cref="CannedSubAgent"/>) that
+/// (EVAL_PROMPT_VERSION picks its prompt when it's a lead version) with canned sub-agents (<see cref="CannedSubAgent"/>) that
 /// make no model call. The accounts and stock agents are evaluated on their own sets, the whole team
 /// on the e2e sets.
 /// </summary>
@@ -32,9 +32,11 @@ public sealed class RoutingTeam
             new RecordingSubAgent(CannedSubAgent.Accounts(answers, delay), subAgentCalls),
             new RecordingSubAgent(CannedSubAgent.Stock(answers, delay), subAgentCalls),
         ];
-        // An unknown EVAL_PROMPT_VERSION throws here and fails the case.
+        // An unknown EVAL_PROMPT_VERSION throws here and fails the case. An accounts or stock version
+        // leaves the lead on its own prompt: the sub-agents here are canned.
+        var versions = EvalPromptVersions.Resolve(promptVersion);
         var lead = new AssistantChat(
-            new Dictionary<string, ChatClient> { [chatModel] = chat }, subAgents, clock, NullLogger<AssistantChat>.Instance, promptVersion);
+            new Dictionary<string, ChatClient> { [chatModel] = chat }, subAgents, clock, NullLogger<AssistantChat>.Instance, versions.Lead);
         return new RoutingTeam { Lead = lead, SubAgentCalls = subAgentCalls };
     }
 }

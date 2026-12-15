@@ -12,4 +12,6 @@ __queuestorage__/
 # Test build output
 tests/**/bin/
 tests/**/obj/
+tools/**/bin/
+tools/**/obj/
 tests/**/TestResults/

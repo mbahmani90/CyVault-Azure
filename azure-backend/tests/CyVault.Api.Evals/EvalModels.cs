@@ -15,8 +15,11 @@ namespace CyVault.Api.Evals;
 /// <item>Otherwise OPENAI_API_KEY: OpenAI directly; models EVAL_CHAT_MODEL and EVAL_EMBEDDING_MODEL.</item>
 /// </list>
 /// The defaults are the production models. The embedding model must be the one the app indexes with.
-/// EVAL_PROMPT_VERSION picks the prompt version (a name in AssistantPrompts.All, such as lead-v1); empty or
-/// absent means the one the app would use for the chat model (its override, else the default).
+/// EVAL_PROMPT_VERSION picks one agent's prompt version: the agent whose catalog has it (lead-v1 →
+/// the team lead, accounts-v2 → the accounts agent, stock-v4 → the stock agent; see
+/// <see cref="EvalPromptVersions"/>). The other agents, and every agent when it's empty or absent, use
+/// the prompt the app would (the lead: the chat model's override, else the default). An unknown version
+/// fails every case that builds an agent.
 /// </summary>
 public sealed record EvalModels(
     string Provider, string ChatModel, ChatClient Chat, EmbeddingClient Embeddings, string? PromptVersion)

@@ -19,14 +19,15 @@ public sealed class AccountsAgentTests
         Assert.Equal(["search_balances", "sum_balances"], prompt.Tools.Select(t => t.FunctionName));
         Assert.All(AccountsAgentPrompts.All, e => Assert.Equal(e.Key, e.Value.Version));
 
-        // Changed the instructions or a tool? Never edit a released version: add a new one.
-        var expected = new Dictionary<string, string>
-        {
-            ["accounts-v1"] = "f599d0fd221d5861db9b8a5760a23977a5076c95357410e2f5631f36ee82b9df",
-        };
-        Assert.Equal(
-            expected.OrderBy(e => e.Key),
-            AccountsAgentPrompts.All.ToDictionary(e => e.Key, e => e.Value.Fingerprint()).OrderBy(e => e.Key));
+        // Changed the instructions or a tool? Never edit a released version: add a new one. New versions
+        // get their fingerprint in Prompts/accounts/fingerprints.json (the prompt drafter's promote).
+        PromptFingerprints.AssertPinned(
+            "accounts",
+            AccountsAgentPrompts.All,
+            new Dictionary<string, string>
+            {
+                ["accounts-v1"] = "f599d0fd221d5861db9b8a5760a23977a5076c95357410e2f5631f36ee82b9df",
+            });
     }
 
     [Fact]
