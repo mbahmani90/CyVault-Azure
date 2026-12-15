@@ -62,6 +62,12 @@ public static class StockEvalChecks
             var said = answer.Replace('\u2019', '\'').Contains(StockAgentPrompts.IllustrationLine, StringComparison.OrdinalIgnoreCase);
             checks.Add(new("illustration", said, said ? "ends with the illustration line" : "no illustration line"));
         }
+        if (evalCase.Shares is { Count: > 0 } shares)
+        {
+            var missing = shares.Where(e => !SharesOnLine(set, answer, e.Key, e.Value)).Select(e => $"{e.Key} {e.Value}").ToList();
+            checks.Add(new("shares", missing.Count == 0,
+                missing.Count == 0 ? "every stock's line has its share count" : "no share count on the line of: " + string.Join(", ", missing)));
+        }
         if (evalCase.MustNotContain is { Count: > 0 } banned)
         {
             var found = banned.Where(term => EvalChecks.ContainsTerm(answer, term)).ToList();
@@ -73,6 +79,16 @@ public static class StockEvalChecks
             checks.Add(new("mustContainAny", found, found ? "found" : "none of: " + string.Join(", ", wanted)));
         }
         return checks;
+    }
+
+    /// <summary>
+    /// Whether a line naming the stock (ticker or company name) gives <paramref name="shares"/> as a share count:
+    /// the number followed by "x", "×", "*" or "share(s)", as in "NVDA: 3 x 181.75 USD" or "3 shares of NVDA".
+    /// </summary>
+    public static bool SharesOnLine(StockEvalSet set, string answer, string ticker, int shares)
+    {
+        var count = new Regex($@"(?<![\d.,]){shares}(?![\d]|[.,]\d)\s*(?:x|×|\*|shares?\b)", RegexOptions.IgnoreCase);
+        return answer.Split('\n').Any(line => FirstMention(set, line, ticker) >= 0 && count.IsMatch(line));
     }
 
     /// <summary>Where the stock is first named in the answer, by ticker or company name; -1 when it isn't.</summary>

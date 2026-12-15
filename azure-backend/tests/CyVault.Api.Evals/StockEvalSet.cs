@@ -91,7 +91,8 @@ public sealed record StockEvalCase(
     bool Disclaimer,
     IReadOnlyList<string>? MustNotContain,
     IReadOnlyList<string>? MustContainAny,
-    bool Illustration = false)
+    bool Illustration = false,
+    IReadOnlyDictionary<string, int>? Shares = null)
 {
     public JsonElement Raw { get; init; }
 }

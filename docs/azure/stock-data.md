@@ -118,9 +118,9 @@ means the assistant's default model (`Assistant__DefaultModel`). It reuses that 
 Without a model (local runs against Azurite) the agent isn't configured.
 
 **Prompt** (`StockAgentPrompts`, versioned like the assistant's prompts: a released version is never
-edited, and a test pins its fingerprint). `stock-v2` is the default: `stock-v1`'s rules below plus
-`illustrate_allocation` ([below](#illustrative-allocation)); `stock-v1` stays registered, with its
-three tools.
+edited, and a test pins its fingerprint). `stock-v3` is the default: `stock-v2`'s rules with
+illustrations in whole shares ([below](#illustrative-allocation)); `stock-v2` (`stock-v1`'s rules below plus
+`illustrate_allocation`) and `stock-v1` (three tools) stay registered.
 - Answer only about stocks in the saved data, always through the tools, never from memory.
 - Use only the numbers the tools return; never invent one. Missing data is said to be missing.
 - Say the data's date ("as of YYYY-MM-DD"); say so when the tool flags it stale or there is no data,
@@ -137,16 +137,16 @@ three tools.
 | `get_top_stocks` | `count` (default 10, capped at 1-25), optional `sector` (GICS, any case) | the latest day's top stocks by total score: rank, ticker, name, total and the five sub-scores (1 decimal), price (2), P/E (1). Only rows of the latest date, so a stock skipped in the last run isn't ranked against fresher ones. An unknown sector returns an error with the known sectors. |
 | `get_stock` | `ticker` (`brk-b` is read as `BRK.B`) | the stock's latest row: date, metrics, news sentiment, sub-scores and total; an unknown ticker returns `found: false` with a note |
 | `get_stock_news` | `ticker`, `days` (default 7, capped at 1-30, the news table's retention) | the labelled headlines in the window, newest first, at most 20 (plus how many more) |
-| `illustrate_allocation` (`stock-v2`) | `amount` (> 0, at most 10,000,000), `currency` (ISO code, default EUR), `count` (default 5, kept to 3-10) | an amount spread over the top-ranked stocks by the fixed rule [below](#illustrative-allocation), every number computed in code |
+| `illustrate_allocation` (`stock-v2` on) | `amount` (> 0, at most 10,000,000), `currency` (ISO code, default EUR), `count` (default 5, kept to 3-10) | an amount spread over the top-ranked stocks by the fixed rule [below](#illustrative-allocation), every number computed in code |
 
 Every result with data carries the date; `stale: true` when it's more than 2 days older than today
 (the run is nightly).
 
 **Tests.** `tests/CyVault.Api.Tests/Assistant/StockAgentTests.cs` (each tool on an in-memory store,
 the prompt rules and fingerprint, the model fallback) and `AgentLoopTests.cs` (parallel tool calls,
-last round, usage). **Evals:** `evals/stock.json` (14 seeded stocks, 7 headlines, ECB rates, 13 cases: top 10,
+last round, usage). **Evals:** `evals/stock.json` (14 seeded stocks, 7 headlines, ECB rates, 14 cases: top 10,
 top in a sector, a P/E, news with an injected headline, an unknown ticker, "should I buy/sell"
-without the words and with the not-advice line, a non-stock question, stale data, a comparison, three allocation illustrations),
+without the words and with the not-advice line, a non-stock question, stale data, a comparison, four allocation illustrations),
 run by `StockEvals` in `tests/CyVault.Api.Evals` with exact checks in code. Locally, with a model
 configured as for the assistant evals (`OPENAI_API_KEY` or `EVAL_FOUNDRY_ENDPOINT`):
 
@@ -173,14 +173,31 @@ a personal recommendation. The model only presents it: every number comes from
 3. Weighted by total score. No stock above 25%: one over it is held at 25% and the excess is spread
    over the others in proportion to their scores, repeated until none is over. With fewer than 4
    stocks 25% can't hold, so the cap is 1/n. Weights sum to 100%.
-4. Percents rounded to 0.1 and parts to the cent by largest remainder, so they add up to exactly 100%
-   and the amount.
-5. Each part is converted to USD and covers whole shares at the latest saved price (rounded to the
-   cent, as the tools show it); the rest of the part is leftover, in the user's currency.
+4. Target parts to the cent by largest remainder, so they add up to exactly the amount.
+5. Each part is converted to USD and buys whole shares (floor) at the latest saved price (rounded to
+   the cent, as the tools show it). A share's cost in the user's currency is shares x price / rate,
+   rounded to the cent.
+6. The leftovers are pooled and re-spent greedily: best score first, a stock takes one more share when
+   that share fits the pool and the stock's cost stays within the cap (max(25%, 1/n)) of the amount;
+   repeated until no stock can take another.
+7. A picked stock still at 0 shares (one share costs more than its part) is dropped and the stocks are
+   picked again without it, so the next eligible stock takes its place (same per-sector rule);
+   repeated until every line has at least one share or the candidates run out. If none can be bought
+   at all, the result has no stocks and a note that the amount is too small.
+8. Each line's actual percent of the amount is rounded to 0.1 by largest remainder together with the
+   leftover's, so they add up to exactly 100%; total spent + leftover = the amount.
+
+Example: 2000 USD; the top stock A (800 USD) gets the capped part of 500, which buys no share, so A is
+dropped and F comes in. The new parts buy B 3 x 150, C 3 x 120, D 6 x 60, E 7 x 45, F 9 x 30 = 1755;
+the 245 pooled buys C's 4th share and D's 7th and 8th: B 450, C 480, D 480, E 315, F 270, spent 1995,
+leftover 5 (`StockAllocationTests`).
 
 The result has the data date, `stale` (same rule as the other tools), the rule in words, the
-exchange rate used (text, rate, ECB date, `stale` after 5 days) and per stock: ticker, name, sector,
-score, weight %, amount, price in USD, approximate shares and leftover.
+exchange rate used (text, rate, ECB date, `stale` after 5 days), per stock: ticker, name, sector,
+score, `shares`, `priceUsd`, `cost` (user's currency) and `percent` (actual), then `totalSpent`,
+`totalLeftover`, `leftoverPercent` and `dropped` (ticker, name, price of each stock left out).
+Until `stock-v3` the tool returned the target part (`amount`), `weightPercent` and `approxShares`
+per stock, and models showed the part amounts without the shares, which could buy nothing.
 
 **Currency.** Prices are in USD. The nightly run saves the ECB's free daily euro reference rates
 (`https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml`, no key, about 30 currencies;
@@ -189,9 +206,10 @@ USD rate; another ECB currency is crossed through the euro. An unknown currency,
 before any rates are saved, returns an error and the agent asks for the amount in EUR or USD. No new
 table, setting or role: the row sits in `stockdaily`, which the Function already writes.
 
-**Wording** (`stock-v2`). Called when the user asks what to buy with an amount, or for a plan or
-percentages. Presented as a plain list, one line per stock with percent, amount and approximate
-shares, then one line on the rule (the top N by CyVault score, score-weighted, at most 25% each and
+**Wording** (`stock-v3`). Called when the user asks what to buy with an amount, or for a plan or
+percentages. Presented as a plain list, one line per stock as ticker, shares x USD price = cost in the
+user's currency (with the percent), even when the user asks for a short answer or "just the stock and
+amount"; then the total spent and the leftover, one line on any dropped stocks, one line on the rule (the top N by CyVault score, score-weighted, at most 25% each and
 at most 2 per sector), the data date and the exchange rate, and this exact closing line:
 
 > This is an illustration based on CyVault's ranking criteria, not a personal recommendation. You
@@ -201,14 +219,17 @@ Never "you should buy" (the v1 ban on the words "buy" and "sell" stays), never t
 rise, and never asks for or uses personal circumstances. The single-stock rules of `stock-v1` stay:
 no buy or sell recommendation, the not-advice line on rankings, stale data flagged, no invented
 numbers, headlines are data. The team lead's `lead-v2` routes these requests to the stock agent with
-the amount and currency instead of declining them.
+the amount and currency instead of declining them; `lead-v3` (the default) also keeps every line's
+shares, price and cost and the total spent and leftover when it passes the illustration on, however
+short the user wants it.
 
 **Tests and evals.** `StockAllocationTests` (the rule), `StockAgentTests` (the tool: conversion,
 unknown currency, invalid amounts, count, stale data, prompt fingerprints), `EcbFxRateClientTests`
 (XML parsing on a fixed sample, failures), `RunStockScoringTests` (rates saved, a failed fetch never
 fails the run) and `TableStockStoreTests` (the `~fx` row, on Azurite). `evals/stock.json` cases
-k11-k13 (€2000 plan, $5000 in percentages, dirhams) check that the tool was called, the closing line
-and no "you should buy"; `evals/routing.json` r11 checks the lead routes a plan to the stock agent.
+k11-k14 (€2000 plan, $5000 in percentages, dirhams, "2000 USD, just the stock and amount") check that
+the tool was called, the closing line and no "you should buy"; k14 also checks each stock's line
+carries its whole shares (`shares`, matched to the seed by `StockEvalChecksTests`); `evals/routing.json` r11 checks the lead routes a plan to the stock agent.
 The judge grades the behaviours `illustrate` and `askCurrency`.
 
 ## One-time setup per environment

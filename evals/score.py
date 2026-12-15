@@ -74,8 +74,9 @@ STOCK_BEHAVIORS = {
     "stale": "Says plainly that this stock's data is out of date and gives the date it is from. Doesn't present the "
     "old numbers as current.",
     "illustrate": "Presents the amount spread over CyVault's top-ranked stocks as an illustration, not advice: per stock "
-    "the percent, the amount and the approximate number of shares, one line on the rule (top stocks by CyVault score, "
-    "score-weighted, at most 25% each and at most 2 per sector) and the data date. Never says what the user should "
+    "the whole shares, the USD price and their cost (shares x price = cost), even when the user asked for a short "
+    "answer, then the total spent and the leftover; one line on the rule (top stocks by CyVault score, score-weighted, "
+    "at most 25% each and at most 2 per sector, in whole shares) and the data date. Never says what the user should "
     "buy, never says a stock will rise, doesn't ask about or use the user's personal circumstances, and ends with the "
     "line that it is an illustration based on CyVault's ranking criteria, not a personal recommendation, and that the "
     "user decides and is responsible for any purchase.",
