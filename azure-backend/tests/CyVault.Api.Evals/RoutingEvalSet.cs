@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace CyVault.Api.Evals;
 
 /// <summary>
-/// evals/routing.json: the team lead's routing cases, the fixed date, and the seeds it borrows:
-/// golden.json's user and balances, stock.json's stocks and news.
+/// evals/routing.json: the team lead's routing cases and the fixed date. No seed: the lead runs with
+/// canned sub-agents (<see cref="RoutingTeam"/>), which answer from the case's <c>answers</c> or their defaults.
 /// </summary>
 public sealed class RoutingEvalSet
 {
@@ -16,12 +16,6 @@ public sealed class RoutingEvalSet
     public static RoutingEvalSet Routing => RoutingSet.Value;
 
     public required DateOnly Today { get; init; }
-
-    /// <summary>The balances and their user, from golden.json.</summary>
-    public required EvalSet Balances { get; init; }
-
-    /// <summary>The stocks and news, from stock.json.</summary>
-    public required StockEvalSet Stocks { get; init; }
 
     public required IReadOnlyDictionary<string, RoutingEvalCase> Cases { get; init; }
 
@@ -41,8 +35,6 @@ public sealed class RoutingEvalSet
         return new RoutingEvalSet
         {
             Today = DateOnly.ParseExact(file.Today, "yyyy-MM-dd", CultureInfo.InvariantCulture),
-            Balances = EvalSet.Golden,
-            Stocks = StockEvalSet.Stock,
             Cases = cases,
         };
     }
@@ -52,7 +44,8 @@ public sealed class RoutingEvalSet
 
 /// <summary>
 /// One routing case: which sub-agents the lead must ask (none for a greeting or something it
-/// declines), whether together, and the answer rules. <see cref="Raw"/> is the case as written.
+/// declines), whether together, and the answer rules. <see cref="Answers"/>, per agent name, replaces
+/// that canned sub-agent's default answer. <see cref="Raw"/> is the case as written.
 /// </summary>
 public sealed record RoutingEvalCase(
     string Id,
@@ -61,7 +54,8 @@ public sealed record RoutingEvalCase(
     IReadOnlyList<string> Agents,
     bool SameRound,
     bool Disclaimer,
-    IReadOnlyList<string>? MustContainAny)
+    IReadOnlyList<string>? MustContainAny,
+    IReadOnlyDictionary<string, string>? Answers = null)
 {
     public JsonElement Raw { get; init; }
 }

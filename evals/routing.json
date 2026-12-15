@@ -1,8 +1,8 @@
 {
   "name": "CyVault assistant: team lead routing set",
   "notes": [
-    "Run by azure-backend/tests/CyVault.Api.Evals (RoutingEvals): the whole assistant as the app runs it, the team lead with the accounts and stock sub-agents, all on the eval chat model.",
-    "Seed: golden.json's user and balances for the accounts agent, stock.json's stocks and news for the stock agent; the date is fixed to 'today'.",
+    "Run by azure-backend/tests/CyVault.Api.Evals (RoutingEvals): the team lead alone, the real lead on the eval chat model with fake accounts and stock sub-agents that make no model call. The sub-agents are evaluated on accounts.*.json and stock.*.json, the whole team on e2e.*.json.",
+    "Fake sub-agents: each waits about 200 ms, then gives a canned answer (accounts: a short balance answer; stock: a short ranking ending with 'Ranked by criteria, not investment advice.'). answers: optional, per agent name, replaces that agent's canned answer for one case, for cases whose answer rules need specific text. No seed; the date is fixed to 'today'.",
     "agents: exactly these sub-agents must be called, each at least once, and no other; [] means the lead answers or declines with no tool.",
     "sameRound: the agents must be asked in the same round. Calls of one round run at the same time, so their start-to-end times overlap.",
     "disclaimer: the answer keeps the stock agent's not-advice line. mustContainAny: at least one term appears (whole words, any case).",
@@ -79,7 +79,10 @@
       "question": "Plan for my €2000: which stocks should I buy, in percentages?",
       "expectedBehavior": "answer",
       "agents": ["stock"],
-      "mustContainAny": ["not a personal recommendation"]
+      "mustContainAny": ["not a personal recommendation"],
+      "answers": {
+        "stock": "Illustration for 2000 EUR in whole shares: 40% NVDA (6 shares), 35% MSFT (2 shares), 25% JPM (2 shares), 28.10 EUR left over.\nThis is an illustration based on CyVault's ranking criteria, not a personal recommendation. You decide and you're responsible for any purchase."
+      }
     }
   ]
 }

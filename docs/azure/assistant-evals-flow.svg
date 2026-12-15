@@ -13,7 +13,7 @@
 
   <!-- C# lane -->
   <rect x="20" y="90" width="160" height="70" rx="10" fill="#f5f5f5" stroke="#777" stroke-dasharray="5,4"/>
-  <text x="100" y="118" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">golden.json</text>
+  <text x="100" y="118" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">*.golden.json</text>
   <text x="100" y="138" text-anchor="middle" font-size="12" fill="#444">question + expected</text>
 
   <rect x="210" y="90" width="160" height="70" rx="10" fill="#eef4fb" stroke="#1f5fa8"/>
@@ -29,7 +29,7 @@
   <text x="670" y="138" text-anchor="middle" font-size="12" fill="#444">plain rules</text>
 
   <rect x="780" y="90" width="160" height="70" rx="10" fill="#f5f5f5" stroke="#777" stroke-dasharray="5,4"/>
-  <text x="860" y="118" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">results.jsonl</text>
+  <text x="860" y="118" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">{set}.results.jsonl</text>
   <text x="860" y="138" text-anchor="middle" font-size="12" fill="#444">answers + pass/fail</text>
 
   <line x1="180" y1="125" x2="208" y2="125" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>

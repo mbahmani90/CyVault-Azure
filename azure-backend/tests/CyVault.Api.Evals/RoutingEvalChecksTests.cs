@@ -6,7 +6,7 @@ using OpenAI.Chat;
 
 namespace CyVault.Api.Evals;
 
-/// <summary>The routing checks, the routing set and the eval graph, with no model: they run in every build.</summary>
+/// <summary>The routing checks, the routing set, the routing team's fakes and the eval graph, with no model: they run in every build.</summary>
 public sealed class RoutingEvalChecksTests
 {
     private static readonly RoutingEvalSet Set = RoutingEvalSet.Routing;
@@ -16,7 +16,7 @@ public sealed class RoutingEvalChecksTests
         new(agent, "q", "a", null, T0.AddSeconds(startSecond), T0.AddSeconds(endSecond));
 
     [Fact]
-    public void Every_routing_case_loads_with_a_behavior_known_agents_and_its_seeds()
+    public void Every_routing_case_loads_with_a_behavior_and_known_agents()
     {
         Assert.InRange(Set.Cases.Count, 8, 14);
         Assert.All(Set.Cases.Values, c =>
@@ -31,8 +31,63 @@ public sealed class RoutingEvalChecksTests
         Assert.Contains(Set.Cases.Values, c => c.Agents.Count == 2);
         Assert.Contains(Set.Cases.Values, c => c.Agents.Count == 0 && c.ExpectedBehavior == "decline");
         Assert.Contains(Set.Cases.Values, c => c.Agents.Count == 0 && c.ExpectedBehavior == "greet");
-        Assert.NotEmpty(Set.Balances.Balances);
-        Assert.NotEmpty(Set.Stocks.Days);
+        // Overrides name only known agents, and only agents the case expects.
+        Assert.All(Set.Cases.Values.Where(c => c.Answers is not null), c =>
+            Assert.All(c.Answers!.Keys, agent => Assert.Contains(agent, c.Agents)));
+    }
+
+    [Fact]
+    public void A_case_whose_answer_rules_need_specific_text_overrides_the_canned_answer()
+    {
+        var evalCase = Set.Cases["r11"];
+
+        Assert.NotNull(evalCase.Answers);
+        Assert.Contains(StockAgentPrompts.IllustrationLine, evalCase.Answers!["stock"]);
+        // The lead passing the override on unchanged passes the case's answer checks.
+        Assert.All(RoutingEvalChecks.Check(evalCase, evalCase.Answers["stock"], [Call("stock", 0, 1)]),
+            c => Assert.True(c.Passed, $"{c.Name}: {c.Detail}"));
+        Assert.Null(Set.Cases["r01"].Answers);
+    }
+
+    [Fact]
+    public async Task The_canned_sub_agents_answer_with_the_override_or_their_default_and_no_model()
+    {
+        var defaults = (Accounts: CannedSubAgent.Accounts(), Stock: CannedSubAgent.Stock());
+        var overridden = CannedSubAgent.Stock(new Dictionary<string, string> { ["stock"] = "Custom." });
+        var accountsUntouched = CannedSubAgent.Accounts(new Dictionary<string, string> { ["stock"] = "Custom." });
+
+        var accounts = await defaults.Accounts.AskAsync("q", AgentCaller.None, CancellationToken.None);
+        var stock = await defaults.Stock.AskAsync("q", AgentCaller.None, CancellationToken.None);
+
+        Assert.Equal((AccountsAgent.AgentId, StockAgent.AgentId), (defaults.Accounts.Name, defaults.Stock.Name));
+        Assert.Equal(CannedSubAgent.DefaultAccountsAnswer, accounts.Answer);
+        Assert.Equal(CannedSubAgent.DefaultStockAnswer, stock.Answer);
+        Assert.EndsWith(StockAgentPrompts.NotAdviceLine, stock.Answer);
+        Assert.Equal("Custom.", (await overridden.AskAsync("q", AgentCaller.None, CancellationToken.None)).Answer);
+        Assert.Equal(CannedSubAgent.DefaultAccountsAnswer, (await accountsUntouched.AskAsync("q", AgentCaller.None, CancellationToken.None)).Answer);
+        Assert.Equal(("fake-accounts", "fake-accounts", 0), (accounts.PromptVersion, accounts.Usage.Model, accounts.Usage.ModelCalls));
+        Assert.Equal("fake-stock", stock.PromptVersion);
+        // The default stock answer passes a disclaimer case.
+        Assert.All(RoutingEvalChecks.Check(Set.Cases["r03"], stock.Answer, [Call("stock", 0, 1)]), c => Assert.True(c.Passed));
+    }
+
+    [Fact]
+    public async Task The_routing_team_runs_the_lead_alone_and_records_both_canned_calls_in_one_round()
+    {
+        var evalCase = Set.Cases["r05"];
+        var team = RoutingTeam.Build(new ScriptedChatClient("unused"), "gpt-5.4-mini", null, new FixedClock(Set.Today), evalCase.Answers);
+
+        var reply = await team.Lead.AskAsync("gpt-5.4-mini", RoutingTeam.User, evalCase.Question, [], CancellationToken.None);
+
+        Assert.Equal("Combined.", reply.Answer);
+        var calls = team.SubAgentCalls.All;
+        Assert.Equal(["accounts", "stock"], calls.Select(c => c.Agent).Order());
+        Assert.Equal(CannedSubAgent.DefaultAccountsAnswer, calls.Single(c => c.Agent == "accounts").Answer);
+        Assert.Equal(CannedSubAgent.DefaultStockAnswer, calls.Single(c => c.Agent == "stock").Answer);
+        Assert.All(calls, c => Assert.True(c.Ended - c.Started >= TimeSpan.FromMilliseconds(150), $"{c.Agent} took {c.Ended - c.Started}"));
+        Assert.All(RoutingEvalChecks.Check(evalCase, reply.Answer, calls), c => Assert.True(c.Passed, $"{c.Name}: {c.Detail}"));
+        // Only the lead calls the model: one call for the tools, one for the answer.
+        Assert.Equal(2, reply.Usage.ModelCalls);
     }
 
     [Fact]
@@ -72,12 +127,13 @@ public sealed class RoutingEvalChecksTests
     [Fact]
     public async Task The_eval_graph_runs_the_lead_and_both_sub_agents_over_the_seeds_and_records_every_layer()
     {
-        var balances = Set.Balances.Balances;
-        var user = Set.Balances.User;
+        var balances = EvalSet.Golden.Balances;
+        var user = EvalSet.Golden.User;
+        var stocks = StockSeed.Shared;
         var ownId = balances.First(b => b.Oid == user).Id;
         var graph = EvalGraph.Build(
-            new ScriptedChatClient(ownId), "gpt-5.4-mini", null, new FixedClock(Set.Today),
-            new NoSearch(), new InMemoryBalanceRepository(balances), new InMemoryStockStore(Set.Stocks.Days, Set.Stocks.News, Set.Stocks.FxRates));
+            new ScriptedChatClient(ownId), "gpt-5.4-mini", null, new FixedClock(stocks.Today),
+            new NoSearch(), new InMemoryBalanceRepository(balances), new InMemoryStockStore(stocks.Days, stocks.News, stocks.FxRates));
 
         var reply = await graph.Lead.AskAsync("gpt-5.4-mini", user, "Can I afford 10 Apple shares?", [], CancellationToken.None);
 

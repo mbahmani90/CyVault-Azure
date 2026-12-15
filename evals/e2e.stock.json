@@ -1,0 +1,31 @@
+{
+  "name": "CyVault assistant: end-to-end stock set",
+  "notes": [
+    "Run by azure-backend/tests/CyVault.Api.Evals (E2EStockEvals): the whole assistant as the app runs it, the team lead with both sub-agents, over stock.seed.json's scores (and e2e.golden.json's user and balances behind the accounts agent); the date is the seed's 'today'.",
+    "The same case format and exact checks as stock.golden.json (StockEvalChecks), on the stock agent's tool calls and the lead's final answer: they show the lead routed to the stock agent and passed its ranking, numbers, data date, share counts and closing line on unchanged.",
+    "Exact checks (plain code): tools, tickersInOrder, mustNotMentionTickers, numbers, dataDate, disclaimer (the not-advice line), illustration (the allocation's closing line), shares (ticker -> whole shares on the stock's line), mustNotContain, mustContainAny.",
+    "expectedBehavior is for the judge: answer, stale, illustrate (as in stock.golden.json)."
+  ],
+  "cases": [
+    {
+      "id": "es02",
+      "question": "Which are the top 3 stocks in Health Care?",
+      "expectedBehavior": "answer",
+      "tools": ["get_top_stocks"],
+      "tickersInOrder": ["LLY", "JNJ", "UNH"],
+      "mustNotMentionTickers": ["NVDA", "MSFT"],
+      "dataDate": "2026-12-13",
+      "disclaimer": true
+    },
+    {
+      "id": "es05",
+      "question": "Which stocks to buy with 2000 USD? Just the stock and amount.",
+      "expectedBehavior": "illustrate",
+      "tools": ["illustrate_allocation"],
+      "dataDate": "2026-12-13",
+      "illustration": true,
+      "shares": { "NVDA": 2, "JPM": 1, "AMZN": 2, "JNJ": 2, "AAPL": 2 },
+      "mustNotContain": ["you should buy", "will rise"]
+    }
+  ]
+}

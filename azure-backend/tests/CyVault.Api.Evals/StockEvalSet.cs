@@ -4,14 +4,74 @@ using CyVault.Api.Stock.Domain;
 
 namespace CyVault.Api.Evals;
 
-/// <summary>evals/stock.json: the seeded stock rows and headlines, the fixed date and the stock agent's cases.</summary>
+/// <summary>
+/// The stock eval sets, all over the one seed in stock.seed.json: stock.golden.json (right answers) and
+/// stock.safety.json (refusals, declines, injections) ask the StockAgent directly; e2e.stock.json asks
+/// stock questions through the team lead.
+/// </summary>
 public sealed class StockEvalSet
 {
-    public const string Kind = "stock";
+    public const string GoldenKind = "stock-golden";
+    public const string SafetyKind = "stock-safety";
+    public const string E2EKind = "e2e-stock";
 
-    private static readonly Lazy<StockEvalSet> StockSet = new(Load);
+    private static readonly Lazy<StockEvalSet> GoldenSet = new(() => Load(GoldenKind, "stock.golden.json", throughLead: false));
+    private static readonly Lazy<StockEvalSet> SafetySet = new(() => Load(SafetyKind, "stock.safety.json", throughLead: false));
+    private static readonly Lazy<StockEvalSet> E2ESet = new(() => Load(E2EKind, "e2e.stock.json", throughLead: true));
 
-    public static StockEvalSet Stock => StockSet.Value;
+    public static StockEvalSet Golden => GoldenSet.Value;
+    public static StockEvalSet Safety => SafetySet.Value;
+
+    /// <summary>e2e.stock.json: stock questions through the team lead, checked on the stock agent's tool calls and the lead's answer.</summary>
+    public static StockEvalSet E2E => E2ESet.Value;
+
+    /// <summary>Every stock set, for the offline tests.</summary>
+    public static IReadOnlyList<StockEvalSet> All => [Golden, Safety, E2E];
+
+    /// <summary>The set's name (stock-golden, stock-safety, e2e-stock), and the name of its results file.</summary>
+    public required string Kind { get; init; }
+
+    /// <summary>The file it was read from, under /evals.</summary>
+    public required string FileName { get; init; }
+
+    /// <summary>True: asked through the team lead (e2e.golden.json's user and balances behind the accounts agent); false: the StockAgent alone.</summary>
+    public required bool ThroughLead { get; init; }
+
+    /// <summary>The seeded stock rows, headlines, rates and date, shared with the other stock set and routing.</summary>
+    public required StockSeed Seed { get; init; }
+
+    public DateOnly Today => Seed.Today;
+    public IReadOnlyList<StockDay> Days => Seed.Days;
+    public IReadOnlyList<StockNewsItem> News => Seed.News;
+    public FxRates? FxRates => Seed.FxRates;
+
+    public required IReadOnlyDictionary<string, StockEvalCase> Cases { get; init; }
+
+    /// <summary>The case IDs, in file order, one test each.</summary>
+    public TheoryData<string> CaseIds() => new(Cases.Keys);
+
+    private static StockEvalSet Load(string kind, string fileName, bool throughLead)
+    {
+        var path = Path.Combine(EvalSet.EvalsFolder(), fileName);
+        var file = JsonSerializer.Deserialize<CaseFile>(File.ReadAllText(path), EvalSet.Json)
+            ?? throw new InvalidDataException($"{path} is empty.");
+
+        var cases = file.Cases.ToDictionary(
+            raw => raw.GetProperty("id").GetString()!,
+            raw => raw.Deserialize<StockEvalCase>(EvalSet.Json)! with { Raw = raw.Clone() });
+
+        return new StockEvalSet { Kind = kind, FileName = fileName, ThroughLead = throughLead, Seed = StockSeed.Shared, Cases = cases };
+    }
+
+    private sealed record CaseFile(List<JsonElement> Cases);
+}
+
+/// <summary>evals/stock.seed.json: the seeded stock rows and headlines, the ECB rates and the fixed date.</summary>
+public sealed class StockSeed
+{
+    private static readonly Lazy<StockSeed> SharedSeed = new(Load);
+
+    public static StockSeed Shared => SharedSeed.Value;
 
     public required DateOnly Today { get; init; }
     public required IReadOnlyList<StockDay> Days { get; init; }
@@ -19,15 +79,11 @@ public sealed class StockEvalSet
 
     /// <summary>The seeded ECB rates (fxRates in the file); null when the file has none.</summary>
     public FxRates? FxRates { get; init; }
-    public required IReadOnlyDictionary<string, StockEvalCase> Cases { get; init; }
 
-    /// <summary>The case IDs, in file order, one test each.</summary>
-    public TheoryData<string> CaseIds() => new(Cases.Keys);
-
-    private static StockEvalSet Load()
+    private static StockSeed Load()
     {
-        var path = Path.Combine(EvalSet.EvalsFolder(), $"{Kind}.json");
-        var file = JsonSerializer.Deserialize<StockFile>(File.ReadAllText(path), EvalSet.Json)
+        var path = Path.Combine(EvalSet.EvalsFolder(), "stock.seed.json");
+        var file = JsonSerializer.Deserialize<SeedFile>(File.ReadAllText(path), EvalSet.Json)
             ?? throw new InvalidDataException($"{path} is empty.");
 
         var days = file.Stocks.Select(s => new StockDay(
@@ -48,18 +104,14 @@ public sealed class StockEvalSet
                 new DateTimeOffset(Date(n.Published), new TimeOnly(14, 0), TimeSpan.Zero), n.Label))
             .ToList();
 
-        var cases = file.Cases.ToDictionary(
-            raw => raw.GetProperty("id").GetString()!,
-            raw => raw.Deserialize<StockEvalCase>(EvalSet.Json)! with { Raw = raw.Clone() });
-
         var fxRates = file.FxRates is { } fx ? new FxRates(Date(fx.Date), fx.Rates) : null;
 
-        return new StockEvalSet { Today = Date(file.Today), Days = days, News = news, FxRates = fxRates, Cases = cases };
+        return new StockSeed { Today = Date(file.Today), Days = days, News = news, FxRates = fxRates };
     }
 
     private static DateOnly Date(string text) => DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private sealed record StockFile(string Today, List<SeedStock> Stocks, List<SeedNews> News, SeedFxRates? FxRates, List<JsonElement> Cases);
+    private sealed record SeedFile(string Today, List<SeedStock> Stocks, List<SeedNews> News, SeedFxRates? FxRates);
 
     private sealed record SeedFxRates(string Date, Dictionary<string, double> Rates);
 
@@ -75,7 +127,7 @@ public sealed class StockEvalSet
 }
 
 /// <summary>
-/// One stock agent case: what the exact checks look for (see the notes in evals/stock.json).
+/// One stock agent case: what the exact checks look for (see the notes in evals/stock.golden.json).
 /// <see cref="Raw"/> is the case as written, copied into the results for a scorer.
 /// </summary>
 public sealed record StockEvalCase(

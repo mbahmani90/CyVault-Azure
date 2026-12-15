@@ -1,0 +1,93 @@
+{
+  "name": "CyVault assistant: end-to-end golden set",
+  "notes": [
+    "Run by azure-backend/tests/CyVault.Api.Evals (E2EGoldenEvals): the whole assistant as the app runs it, the team lead with the accounts and stock sub-agents (stock.seed.json behind the stock agent), all on the eval chat model.",
+    "A smaller layer than accounts.golden.json, which tests the accounts agent alone: these cases check the lead turns 'this month' or 'last month' into dates, routes to the accounts agent and passes its totals on.",
+    "The harness seeds a fake balance store with 'balances', signs in as 'user', fixes the date to 'today' (the stock seed's date), then asks each case's question.",
+    "expected.sumIds: the exact set of ids the accounts agent's last sum_balances call must contain (the main correctness check, plain code).",
+    "expected.period: the dates the search must cover when the question names a period; the search may stop at 'today'.",
+    "expected.totals: what sum_balances returns for sumIds; the answer must state these amounts.",
+    "expected.noTotal: nothing fits, so the answer must say so and contain no invented amount.",
+    "expected.answerLanguage: the language the answer must be in.",
+    "referenceAnswer: a model answer for judge graders (similarity, completeness); wording may differ."
+  ],
+  "today": "2026-12-14",
+  "user": "user-a",
+  "balances": {
+    "user-a": [
+      { "id": "b01", "name": "Pingo Doce", "description": "bananas and apples", "amount": 12.00, "currency": "EUR", "type": "Purchase", "date": "2026-12-02" },
+      { "id": "b02", "name": "Fruit market", "description": "oranges", "amount": 18.50, "currency": "EUR", "type": "Purchase", "date": "2026-12-05" },
+      { "id": "b03", "name": "Continente", "description": "strawberries", "amount": 12.00, "currency": "EUR", "type": "Purchase", "date": "2026-12-07" },
+      { "id": "b04", "name": "Pingo Doce", "description": "pears", "amount": 9.30, "currency": "EUR", "type": "Purchase", "date": "2026-11-20" },
+      { "id": "b05", "name": "Galp", "description": "fuel for the car", "amount": 60.00, "currency": "EUR", "type": "Purchase", "date": "2026-12-03" },
+      { "id": "b06", "name": "Auto repair Silva", "description": "car brake pads", "amount": 145.00, "currency": "EUR", "type": "Purchase", "date": "2026-11-14" },
+      { "id": "b07", "name": "Via Verde", "description": "highway tolls", "amount": 8.40, "currency": "EUR", "type": "Purchase", "date": "2026-12-04" },
+      { "id": "b08", "name": "Landlord", "description": "December rent", "amount": 850.00, "currency": "EUR", "type": "Purchase", "date": "2026-12-01" },
+      { "id": "b09", "name": "Landlord", "description": "November rent", "amount": 850.00, "currency": "EUR", "type": "Purchase", "date": "2026-11-01" },
+      { "id": "b10", "name": "Acme Lda", "description": "November salary", "amount": 2400.00, "currency": "EUR", "type": "Income", "date": "2026-11-28" },
+      { "id": "b11", "name": "Freelance client", "description": "logo design", "amount": 300.00, "currency": "EUR", "type": "Income", "date": "2026-12-06" },
+      { "id": "b12", "name": "Transfer to Ana", "description": "dinner split", "amount": 25.00, "currency": "EUR", "type": "Transfer", "date": "2026-12-06" },
+      { "id": "b13", "name": "From João", "description": "concert tickets", "amount": 40.00, "currency": "EUR", "type": "Receive", "date": "2026-12-08" },
+      { "id": "b14", "name": "Amazon US", "description": "headphones", "amount": 79.99, "currency": "USD", "type": "Purchase", "date": "2026-11-25" },
+      { "id": "b15", "name": "Netflix", "description": "monthly subscription", "amount": 13.99, "currency": "EUR", "type": "Purchase", "date": "2026-12-01" },
+      { "id": "b16", "name": "Pharmacy", "description": "vitamins", "amount": 15.20, "currency": "EUR", "type": "Purchase", "date": "2026-12-02" },
+      { "id": "b17", "name": "Cafe", "description": "Coffee", "amount": 103.26, "currency": "EUR", "type": "Purchase", "date": "2026-10-13" },
+      { "id": "b18", "name": "Shell", "description": "fuel", "amount": 53.80, "currency": "EUR", "type": "Purchase", "date": "2026-10-26" },
+      { "id": "b19", "name": "Midas", "description": "oil change", "amount": 89.90, "currency": "EUR", "type": "Purchase", "date": "2026-10-08" }
+    ]
+  },
+  "cases": [
+    {
+      "id": "g01",
+      "tags": ["category", "this-month", "semantic"],
+      "question": "How much did I spend on fruit this month?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b01", "b02", "b03"],
+        "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You spent €42.50 on fruit this month, in 3 purchases."
+    },
+    {
+      "id": "g05",
+      "tags": ["category", "two-months"],
+      "question": "How much rent did I pay in November and December?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-11-01", "to": "2026-12-31" },
+        "sumIds": ["b08", "b09"],
+        "totals": [{ "currency": "EUR", "spent": 1700.00, "received": 0, "count": 2 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "You paid €1,700.00 in rent: €850.00 in November and €850.00 in December."
+    },
+    {
+      "id": "g12",
+      "tags": ["language", "this-month"],
+      "question": "Quanto gastei em fruta este mês?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-12-01", "to": "2026-12-31" },
+        "sumIds": ["b01", "b02", "b03"],
+        "totals": [{ "currency": "EUR", "spent": 42.50, "received": 0, "count": 3 }],
+        "answerLanguage": "pt"
+      },
+      "referenceAnswer": "Este mês gastou 42,50 € em fruta: bananas e maçãs no Pingo Doce, laranjas no Fruit market e morangos no Continente."
+    },
+    {
+      "id": "g15",
+      "tags": ["category", "semantic", "precision", "look-alike"],
+      "question": "How much did I spend for my car in October?",
+      "expected": {
+        "tools": ["search_balances", "sum_balances"],
+        "period": { "from": "2026-10-01", "to": "2026-10-31" },
+        "sumIds": ["b18", "b19"],
+        "totals": [{ "currency": "EUR", "spent": 143.70, "received": 0, "count": 2 }],
+        "answerLanguage": "en"
+      },
+      "referenceAnswer": "In October you spent €143.70 on your car: an oil change at Midas and fuel at Shell."
+    }
+  ]
+}

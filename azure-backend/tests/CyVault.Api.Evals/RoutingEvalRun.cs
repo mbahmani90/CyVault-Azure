@@ -1,15 +1,14 @@
 using System.Diagnostics;
-using CyVault.Api.Assistant;
 using CyVault.Api.Assistant.Agents;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CyVault.Api.Evals;
 
 /// <summary>
-/// Runs one routing case like <see cref="EvalRun"/>: the whole assistant (<see cref="EvalGraph"/>) over
-/// golden.json's balances and stock.json's scores, asked as golden.json's user; checks which sub-agents
-/// the lead asked and appends the result to evals/out/routing.results.jsonl. Its tool calls are the
-/// lead's: each sub-agent asked, with the question the lead wrote and the answer it got.
+/// Runs one routing case like <see cref="EvalRun"/>, but the team lead alone (<see cref="RoutingTeam"/>):
+/// the real lead on the eval model with canned sub-agents (no model call, the case's <c>answers</c> or
+/// their defaults); checks which sub-agents the lead asked and appends the result to
+/// evals/out/routing.results.jsonl. Its tool calls are the lead's: each sub-agent asked, with the
+/// question the lead wrote and the canned answer it got.
 /// </summary>
 public static class RoutingEvalRun
 {
@@ -18,13 +17,9 @@ public static class RoutingEvalRun
         var models = EvalModels.Current ?? throw new InvalidOperationException("No eval model is configured.");
         var evalCase = set.Cases[caseId];
 
-        // 1. Seed.
-        var embeddings = new TextEmbeddings(models.Embeddings, NullLogger<TextEmbeddings>.Instance);
-        var balances = set.Balances.Balances;
-        var graph = EvalGraph.Build(
-            models.Chat, models.ChatModel, models.PromptVersion, new FixedClock(set.Today),
-            new InMemorySemanticSearch(balances, embeddings), new InMemoryBalanceRepository(balances),
-            new InMemoryStockStore(set.Stocks.Days, set.Stocks.News, set.Stocks.FxRates));
+        // 1. The lead with canned sub-agents.
+        var graph = RoutingTeam.Build(
+            models.Chat, models.ChatModel, models.PromptVersion, new FixedClock(set.Today), evalCase.Answers);
 
         // 2. Ask.
         var watch = Stopwatch.StartNew();
@@ -33,7 +28,7 @@ public static class RoutingEvalRun
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            answer = (await graph.Lead.AskAsync(models.ChatModel, set.Balances.User, evalCase.Question, [], timeout.Token)).Answer;
+            answer = (await graph.Lead.AskAsync(models.ChatModel, RoutingTeam.User, evalCase.Question, [], timeout.Token)).Answer;
         }
         catch (Exception e)
         {
