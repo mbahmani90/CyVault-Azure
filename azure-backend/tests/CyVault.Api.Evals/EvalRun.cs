@@ -71,7 +71,10 @@ public static class EvalRun
             // The accounts agent alone, as the lead calls it: the user's oid set in code, the
             // question as the lead would write it (self-contained, dates explicit).
             tools = new RecordingToolRunner(new AssistantTools(search, repository));
-            var agent = new AccountsAgent(models.Chat, models.ChatModel, tools, clock, NullLogger<AccountsAgent>.Instance);
+            // An accounts-* EVAL_PROMPT_VERSION is the agent's prompt; a lead or stock one leaves it on its
+            // default; an unknown one throws here and fails the case.
+            var forced = EvalPromptVersions.Resolve(models.PromptVersion).Accounts;
+            var agent = new AccountsAgent(models.Chat, models.ChatModel, tools, clock, NullLogger<AccountsAgent>.Instance, forced);
             promptVersion = agent.Prompt.Version;
             ask = async token => (await agent.AskAsync(evalCase.Question, new AgentCaller(set.User), token)).Answer;
         }

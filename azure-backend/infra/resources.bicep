@@ -30,6 +30,11 @@ var assistantLimitsPerMinute = 10
 var assistantLimitsPerDay = 200
 var assistantLimitsTokensPerDay = 300000
 var assistantFeedbackContainerName = 'assistantfeedback'
+// The nightly feedback intake: yesterday's shared dislikes, cleaned, one blob per day
+// ({yyyy-MM-dd}.json), for the GitHub cases workflow. Schedule in NCRONTAB, UTC: 02:00 every day.
+var evalCandidatesContainerName = 'eval-candidates'
+var feedbackIntakeSchedule = '0 0 2 * * *'
+var feedbackIntakeMaxCandidates = 10
 var stockDailyTableName = 'stockdaily'
 var stockNewsTableName = 'stocknews'
 // The nightly stock scoring's schedule (NCRONTAB, UTC): 22:30, after the US close (21:00 UTC in winter, 20:00 in summer).
@@ -146,6 +151,9 @@ var openAIKeySecretName = 'openai-api-key'
 // the key in a parameter); the developer sets it once with `az keyvault secret set`. Until then the
 // app setting stays an unresolved reference and the scoring logs and does nothing.
 var finnhubKeySecretName = 'finnhub-api-key'
+// The salt that hashes oid + answerId into the eval candidates' ids, so they can't be traced back to
+// users. Set once by the developer, like the Finnhub key; until then the intake logs and does nothing.
+var feedbackIntakeSaltSecretName = 'feedback-intake-salt'
 
 // Built-in role definition IDs
 var roles = {
@@ -254,6 +262,12 @@ resource avatarStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     // answer at assistantfeedback/{oid}/{answerId}.json. Deleted after 90 days (managementPolicies).
     resource assistantFeedback 'containers' = {
       name: assistantFeedbackContainerName
+      properties: { publicAccess: 'None' }
+    }
+
+    // Eval candidates from the nightly feedback intake: cleaned questions only, no oid or answerId.
+    resource evalCandidates 'containers' = {
+      name: evalCandidatesContainerName
       properties: { publicAccess: 'None' }
     }
   }
@@ -548,6 +562,12 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       AssistantFeedbackStorage__TableName: assistantFeedbackTableName
       AssistantFeedbackStorage__BlobServiceUri: avatarStorage.properties.primaryEndpoints.blob
       AssistantFeedbackStorage__ContainerName: assistantFeedbackContainerName
+      EvalCandidatesStorage__BlobServiceUri: avatarStorage.properties.primaryEndpoints.blob
+      EvalCandidatesStorage__ContainerName: evalCandidatesContainerName
+      FeedbackIntakeSchedule: feedbackIntakeSchedule
+      FeedbackIntake__MaxCandidates: string(feedbackIntakeMaxCandidates)
+      // Read by the Functions host from Key Vault with the Function's identity (keyVaultSecretsUser below).
+      FeedbackIntake__Salt: '@Microsoft.KeyVault(VaultName=${keyVault.name};SecretName=${feedbackIntakeSaltSecretName})'
       AssistantLimitsStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
       AssistantLimitsStorage__TableName: assistantLimitsTableName
       StockStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
@@ -916,6 +936,17 @@ resource assistantFeedbackBlobContributor 'Microsoft.Authorization/roleAssignmen
   }
 }
 
+// The Function may read and write blobs in the eval-candidates container only: the nightly intake's output.
+resource evalCandidatesBlobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(avatarStorage::blobs::evalCandidates.id, functionApp.id, roles.storageBlobDataContributor)
+  scope: avatarStorage::blobs::evalCandidates
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageBlobDataContributor)
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 // Lets the developer read shared chats to turn them into eval cases.
 resource developerAssistantFeedbackBlobContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
   name: guid(avatarStorage::blobs::assistantFeedback.id, principalId, roles.storageBlobDataContributor)
@@ -973,7 +1004,8 @@ resource developerFoundryOpenAIUser 'Microsoft.Authorization/roleAssignments@202
   }
 }
 
-// The Function may read the vault's secrets: the Finnhub key, and with the OpenAI API its key.
+// The Function may read the vault's secrets: the Finnhub key, the feedback intake's salt, and with
+// the OpenAI API its key.
 resource keyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(keyVault.id, functionApp.id, roles.keyVaultSecretsUser)
   scope: keyVault
@@ -1051,4 +1083,5 @@ output embeddingDeployment string = embeddingModelName
 output keyVaultName string = keyVault.name
 output openAIKeySecretName string = useFoundry ? '' : openAIKeySecretName
 output finnhubKeySecretName string = finnhubKeySecretName
+output feedbackIntakeSaltSecretName string = feedbackIntakeSaltSecretName
 output searchEndpoint string = 'https://${search.name}.search.windows.net'

@@ -196,7 +196,6 @@ public sealed class StockAgentTests
     {
         var prompt = StockAgentPrompts.Current;
 
-        Assert.Equal("stock-v3", prompt.Version);
         Assert.Contains(StockAgentPrompts.NotAdviceLine, prompt.Instructions);
         Assert.Contains(StockAgentPrompts.IllustrationLine, prompt.Instructions);
         Assert.Contains("\"buy\"", prompt.Instructions);
@@ -212,16 +211,17 @@ public sealed class StockAgentTests
         Assert.Equal(["get_top_stocks", "get_stock", "get_stock_news"], StockAgentPrompts.All["stock-v1"].Tools.Select(t => t.FunctionName));
         Assert.All(StockAgentPrompts.All, e => Assert.Equal(e.Key, e.Value.Version));
 
-        // Changed the instructions or a tool? Never edit a released version: add a new one.
-        var expected = new Dictionary<string, string>
-        {
-            ["stock-v1"] = "511c8dc28c4813c582ecf1be9d4bc252c643347403a9e1bff808db4f7a74f224",
-            ["stock-v2"] = "d7e46757d5f0d8dad2b2a3ac02191d8c7050d454e513ac75f3da84330453d64a",
-            ["stock-v3"] = "77b0dcf8b8ba9949a3df9c1e0421beec29c2d5a405595ff6191567c61a1c47e7",
-        };
-        Assert.Equal(
-            expected.OrderBy(e => e.Key),
-            StockAgentPrompts.All.ToDictionary(e => e.Key, e => e.Value.Fingerprint()).OrderBy(e => e.Key));
+        // Changed the instructions or a tool? Never edit a released version: add a new one. New versions
+        // get their fingerprint in Prompts/stock/fingerprints.json (the prompt drafter's promote).
+        PromptFingerprints.AssertPinned(
+            "stock",
+            StockAgentPrompts.All,
+            new Dictionary<string, string>
+            {
+                ["stock-v1"] = "511c8dc28c4813c582ecf1be9d4bc252c643347403a9e1bff808db4f7a74f224",
+                ["stock-v2"] = "d7e46757d5f0d8dad2b2a3ac02191d8c7050d454e513ac75f3da84330453d64a",
+                ["stock-v3"] = "77b0dcf8b8ba9949a3df9c1e0421beec29c2d5a405595ff6191567c61a1c47e7",
+            });
     }
 
     [Fact]

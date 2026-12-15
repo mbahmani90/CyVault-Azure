@@ -14,8 +14,10 @@ namespace CyVault.Api.Assistant.Agents;
 /// </summary>
 /// <param name="client">The chat client for <paramref name="model"/>; null where no model is set up (local runs).</param>
 /// <param name="model">The allowlist id the usage is recorded under (AccountsAgent:Model, else the assistant's default).</param>
+/// <param name="forcedPrompt">A version of its prompt to use instead of the default; only the evals pass one.</param>
 public sealed class AccountsAgent(
-    ChatClient? client, string model, IAssistantToolRunner tools, TimeProvider clock, ILogger<AccountsAgent> logger)
+    ChatClient? client, string model, IAssistantToolRunner tools, TimeProvider clock, ILogger<AccountsAgent> logger,
+    AssistantPrompt? forcedPrompt = null)
     : AgentLoop<AgentCaller>(logger), ISubAgent
 {
     /// <summary>The name the team lead knows it by: its tool is ask_accounts_agent.</summary>
@@ -31,8 +33,8 @@ public sealed class AccountsAgent(
     /// <summary>False where no model is set up, as in local runs against Azurite.</summary>
     public bool IsConfigured => client is not null;
 
-    /// <summary>The prompt the agent sends.</summary>
-    public AssistantPrompt Prompt => AccountsAgentPrompts.Current;
+    /// <summary>The prompt the agent sends: the one given (the evals' EVAL_PROMPT_VERSION), else <see cref="AccountsAgentPrompts.Current"/>.</summary>
+    public AssistantPrompt Prompt => forcedPrompt ?? AccountsAgentPrompts.Current;
 
     /// <summary>
     /// The answer to <paramref name="question"/> from <paramref name="caller"/>'s balances only, with

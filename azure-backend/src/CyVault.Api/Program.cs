@@ -107,6 +107,13 @@ builder.Services.AddSingleton(sp => new AssistantFeedbackStore(
     CreateEnvelopeEncryption(builder.Configuration.GetSection("FeedbackEncryption"), "feedback-key"),
     sp.GetRequiredService<TimeProvider>(),
     sp.GetRequiredService<ILogger<AssistantFeedbackStore>>()));
+// The nightly feedback intake: yesterday's shared dislikes, cleaned, to the eval-candidates container.
+// Diagram: docs/azure/assistant-feedback-to-evals.svg.
+builder.Services.AddSingleton(_ => CreateEvalCandidatesContainer(builder.Configuration.GetSection("EvalCandidatesStorage")));
+builder.Services.AddSingleton(FeedbackIntakeOptions.From(builder.Configuration.GetSection("FeedbackIntake")));
+builder.Services.AddSingleton<IFeedbackIntakeSource, StorageFeedbackIntakeSource>();
+builder.Services.AddSingleton<IEvalCandidateStore, BlobEvalCandidateStore>();
+builder.Services.AddSingleton<FeedbackIntake>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => CreateBalanceIndex(
     builder.Configuration.GetSection("Search"),
@@ -495,6 +502,26 @@ static AssistantFeedbackContainer CreateAssistantFeedbackContainer(IConfiguratio
     var serviceUri = config["BlobServiceUri"]
         ?? throw new InvalidOperationException("Set AssistantFeedbackStorage:BlobServiceUri or AssistantFeedbackStorage:ConnectionString.");
     return new AssistantFeedbackContainer(
+        new BlobServiceClient(new Uri(serviceUri), new DefaultAzureCredential()).GetBlobContainerClient(containerName));
+}
+
+static EvalCandidatesContainer CreateEvalCandidatesContainer(IConfigurationSection config)
+{
+    var containerName = config["ContainerName"] ?? "eval-candidates";
+
+    // Local development against Azurite. In Azure the Managed Identity is used, and Bicep creates
+    // the container.
+    var connectionString = config["ConnectionString"];
+    if (!string.IsNullOrEmpty(connectionString))
+    {
+        var local = new BlobContainerClient(connectionString, containerName);
+        local.CreateIfNotExists();
+        return new EvalCandidatesContainer(local);
+    }
+
+    var serviceUri = config["BlobServiceUri"]
+        ?? throw new InvalidOperationException("Set EvalCandidatesStorage:BlobServiceUri or EvalCandidatesStorage:ConnectionString.");
+    return new EvalCandidatesContainer(
         new BlobServiceClient(new Uri(serviceUri), new DefaultAzureCredential()).GetBlobContainerClient(containerName));
 }
 

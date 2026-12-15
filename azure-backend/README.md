@@ -213,6 +213,13 @@ To watch it as charts, open **Azure portal > Monitor > Workbooks > CyVault assis
 `infra/workbooks/assistant.workbook.json`: answers, tokens and cost per day, cost per answer and per
 user, model calls per answer, response time (p50/p95) and requests by result (200, 502, 503, 504).
 
+## Feedback intake
+
+A nightly timer Function (`FeedbackIntake`, 02:00 UTC) turns the previous UTC day's shared dislikes
+into cleaned eval candidates, one blob per day in the `eval-candidates` container. No model call;
+personal data is stripped in code. It does nothing until the `feedback-intake-salt` secret is set in
+the environment's Key Vault. Details: [ai-assistant-implementation.md](../docs/azure/ai-assistant-implementation.md#step-15-nightly-feedback-intake).
+
 ## Stock data
 
 A nightly timer Function (`StockScoring`, 22:30 UTC) fetches S&P 500 data from Finnhub's free tier,

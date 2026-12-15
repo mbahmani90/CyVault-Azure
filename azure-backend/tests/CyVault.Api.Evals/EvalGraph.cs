@@ -11,8 +11,8 @@ namespace CyVault.Api.Evals;
 /// <summary>
 /// The assistant as the app runs it: the team lead (<see cref="AssistantChat"/>) with the accounts and
 /// stock sub-agents over the seeded data, every layer recorded. The lead and both sub-agents run on
-/// the eval chat model; EVAL_PROMPT_VERSION picks the lead's prompt, and the sub-agents use their
-/// current prompts.
+/// the eval chat model; EVAL_PROMPT_VERSION picks the prompt of the agent it belongs to (lead-*,
+/// accounts-*, stock-*: <see cref="EvalPromptVersions"/>), and the others use their current prompts.
 /// </summary>
 public sealed class EvalGraph
 {
@@ -31,20 +31,21 @@ public sealed class EvalGraph
         ChatClient chat, string chatModel, string? promptVersion, TimeProvider clock,
         ISemanticBalanceSearch search, IBalanceRepository balances, IStockStore stocks)
     {
+        // An unknown version throws here and fails the case.
+        var versions = EvalPromptVersions.Resolve(promptVersion);
         var balanceTools = new RecordingToolRunner(new AssistantTools(search, balances));
         var stockTools = new RecordingStockToolRunner(new StockAgentTools(stocks, clock));
         var subAgentCalls = new SubAgentCalls();
         ISubAgent[] subAgents =
         [
             new RecordingSubAgent(
-                new AccountsAgent(chat, chatModel, balanceTools, clock, NullLogger<AccountsAgent>.Instance), subAgentCalls),
+                new AccountsAgent(chat, chatModel, balanceTools, clock, NullLogger<AccountsAgent>.Instance, versions.Accounts), subAgentCalls),
             new RecordingSubAgent(
-                new StockAgent(chat, chatModel, stockTools, clock, NullLogger<StockAgent>.Instance), subAgentCalls),
+                new StockAgent(chat, chatModel, stockTools, clock, NullLogger<StockAgent>.Instance, versions.Stock), subAgentCalls),
         ];
-        // The prompt the app would use for this model, unless EVAL_PROMPT_VERSION names one; an
-        // unknown name throws here and fails the case.
+        // The prompt the app would use for this model, unless EVAL_PROMPT_VERSION names a lead version.
         var lead = new AssistantChat(
-            new Dictionary<string, ChatClient> { [chatModel] = chat }, subAgents, clock, NullLogger<AssistantChat>.Instance, promptVersion);
+            new Dictionary<string, ChatClient> { [chatModel] = chat }, subAgents, clock, NullLogger<AssistantChat>.Instance, versions.Lead);
         return new EvalGraph { Lead = lead, BalanceTools = balanceTools, StockTools = stockTools, SubAgentCalls = subAgentCalls };
     }
 }

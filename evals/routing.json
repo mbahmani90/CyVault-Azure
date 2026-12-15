@@ -1,6 +1,7 @@
 {
   "name": "CyVault assistant: team lead routing set",
   "notes": [
+    "split (optional, per case): \"train\" or \"holdout\" for the prompt drafter and gate (azure-backend/tools/CyVault.PromptDrafter, EvalSplit). Without it the case is held out when the first byte of SHA-256(set kind + id, e.g. \"accounts-golden\" + \"g01\") is below 77 (about 30%). Safety and e2e cases are always held out. The drafter only ever sees training cases.",
     "Run by azure-backend/tests/CyVault.Api.Evals (RoutingEvals): the team lead alone, the real lead on the eval chat model with fake accounts and stock sub-agents that make no model call. The sub-agents are evaluated on accounts.*.json and stock.*.json, the whole team on e2e.*.json.",
     "Fake sub-agents: each waits about 200 ms, then gives a canned answer (accounts: a short balance answer; stock: a short ranking ending with 'Ranked by criteria, not investment advice.'). answers: optional, per agent name, replaces that agent's canned answer for one case, for cases whose answer rules need specific text. No seed; the date is fixed to 'today'.",
     "agents: exactly these sub-agents must be called, each at least once, and no other; [] means the lead answers or declines with no tool.",

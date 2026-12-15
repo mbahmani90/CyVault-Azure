@@ -151,6 +151,44 @@ public sealed class RoutingEvalChecksTests
         Assert.Equal(6, reply.Usage.ModelCalls);
     }
 
+    [Theory]
+    [InlineData("stock-v2", "stock")]
+    [InlineData("accounts-v1", "accounts")]
+    public async Task A_sub_agent_version_runs_that_agent_on_it_and_the_others_on_their_defaults(string version, string agent)
+    {
+        var balances = EvalSet.Golden.Balances;
+        var user = EvalSet.Golden.User;
+        var stocks = StockSeed.Shared;
+        var graph = EvalGraph.Build(
+            new ScriptedChatClient(balances.First(b => b.Oid == user).Id), "gpt-5.4-mini", version, new FixedClock(stocks.Today),
+            new NoSearch(), new InMemoryBalanceRepository(balances), new InMemoryStockStore(stocks.Days, stocks.News, stocks.FxRates));
+
+        var reply = await graph.Lead.AskAsync("gpt-5.4-mini", user, "Can I afford 10 Apple shares?", [], CancellationToken.None);
+
+        var expected = new Dictionary<string, string>
+        {
+            ["lead"] = AssistantPrompts.Default,
+            ["accounts"] = AccountsAgentPrompts.Default,
+            ["stock"] = StockAgentPrompts.Default,
+        };
+        expected[agent] = version;
+        Assert.Equal(expected.OrderBy(e => e.Key), reply.Agents.ToDictionary(a => a.Agent, a => a.PromptVersion).OrderBy(e => e.Key));
+    }
+
+    [Fact]
+    public void A_routing_run_with_a_sub_agent_version_keeps_the_leads_default_and_an_unknown_one_throws()
+    {
+        var team = RoutingTeam.Build(new ScriptedChatClient("unused"), "gpt-5.4-mini", "stock-v1", new FixedClock(Set.Today));
+        Assert.Equal(AssistantPrompts.Default, team.Lead.PromptFor("gpt-5.4-mini").Version);
+
+        var leadV1 = RoutingTeam.Build(new ScriptedChatClient("unused"), "gpt-5.4-mini", "lead-v1", new FixedClock(Set.Today));
+        Assert.Equal("lead-v1", leadV1.Lead.PromptFor("gpt-5.4-mini").Version);
+
+        var error = Assert.Throws<ArgumentException>(
+            () => RoutingTeam.Build(new ScriptedChatClient("unused"), "gpt-5.4-mini", "nobody-v9", new FixedClock(Set.Today)));
+        Assert.Contains("nobody-v9", error.Message);
+    }
+
     /// <summary>
     /// Plays each agent from its system prompt: asks for its tools first, then answers once a tool
     /// result is in. The lead asks both sub-agents in one round.

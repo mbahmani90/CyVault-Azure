@@ -35,8 +35,10 @@
   <ItemGroup>
     <!-- The S&amp;P 500 list the nightly stock scoring runs over (StockUniverse). -->
     <EmbeddedResource Include="Stock\Data\sp500.csv" LogicalName="CyVault.Api.Stock.Data.sp500.csv" />
-    <!-- The assistant's prompt texts and manifests (PromptCatalog): Prompts/{agent}/{version}.md and prompts.json. -->
+    <!-- The assistant's prompt texts and manifests (PromptCatalog): Prompts/{agent}/{version}.md and prompts.json.
+         fingerprints.json (each released version's fingerprint) is for the tests and the prompt drafter only. -->
     <EmbeddedResource Include="Assistant\Prompts\**\*.md;Assistant\Prompts\**\*.json"
+                      Exclude="Assistant\Prompts\**\fingerprints.json"
                       LogicalName="CyVault.Api.Assistant.Prompts/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

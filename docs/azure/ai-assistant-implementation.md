@@ -567,6 +567,113 @@ limited.
 **Checked:** `dotnet test` against Azurite (boundaries, parallel requests, budget reset with a manual
 clock, 0 = off, 429/409 bodies and `Retry-After`, no model call when refused). Not deployed.
 
+## Step 15: Nightly feedback intake
+
+**What:** step 1 ("Collect") of [assistant-feedback-to-evals.svg](assistant-feedback-to-evals.svg). A
+timer Function in the same app turns one day's shared dislikes into cleaned eval candidates for the
+GitHub cases workflow (step 2, not built yet). No model call.
+
+- **When:** `FeedbackIntake` (`Assistant/FeedbackIntakeFunction.cs`), `FeedbackIntakeSchedule`
+  (NCRONTAB, UTC; Bicep and `local.settings.sample.json`: `0 0 2 * * *`). Disabled locally by
+  `AzureWebJobs.FeedbackIntake.Disabled`.
+- **Window:** a run covers the whole UTC day before it, `[day 00:00, day+1 00:00)` by `RatedAt`. A late
+  run or a rerun covers the same day and overwrites the same blob, so days never overlap or leave gaps,
+  and the run is idempotent. A user who re-rates later moves the answer to the later day (the row keeps
+  only the latest rating).
+- **Input:** `assistantfeedback` rows with `Rating` = `down` in the window (one filtered query across
+  users), of which those with `Shared` = true; each chat is read and decrypted with
+  `AssistantFeedbackStore.ReadSharedChatAsync`. Prompt versions per agent come from the answer's
+  `assistantusage` row: its `Agents` JSON gives the lead's, and the accounts and stock sub-agents' when
+  the lead asked them; rows from before the team lead (or with no usage row) give only the lead's.
+- **Cleaning (`FeedbackRedactor`):** emails → `[email]`; the user's oid, the answer id, any GUID or
+  32-digit hex id → `[id]`; IBANs → `[iban]`; 13–19 digit card-like runs → `[card]`; phone numbers
+  (9+ digits) → `[phone]`. Dates and amounts are kept. Names and street addresses aren't detected: the
+  reviewer of the cases PR checks those. History is cut to the last 3 turns, cleaned the same way.
+- **Ids:** never the oid or answer id: `HMAC-SHA256(salt, oid + "\n" + answerId)`, first 12 bytes as hex.
+  Stable across reruns; without the salt it can't be traced back. The salt is the Key Vault secret
+  `feedback-intake-salt` (`FeedbackIntake__Salt`); missing, shorter than 16 characters or an
+  unresolved reference → the run logs a warning and writes nothing.
+- **Dedupe and cap:** newest first; questions equal after lower-casing, dropping punctuation and
+  symbols and collapsing whitespace are kept once (the newest); at most `FeedbackIntake__MaxCandidates`
+  (10). Reading stops once the cap is reached. Dropping cases already covered by an eval set is left to
+  step 2.
+- **Output:** `eval-candidates/{yyyy-MM-dd}.json` (the day covered), replaced on every run:
+  `{ date, generatedAt, candidates: [{ id, question, answer, history, model, promptVersions: { lead,
+  accounts?, stock? }, answeredAt, ratedAt }] }`. A day with nothing still gets `candidates: []`, so
+  the workflow can tell "ran, nothing new" from "didn't run".
+- **Log:** one line of counts (found, shared, cleaned, duplicates, missing chats, written), never text.
+
+**Infra:** `resources.bicep` adds the `eval-candidates` container on the user-data storage account,
+Storage Blob Data Contributor on that container only for the Function's identity, and the settings
+`EvalCandidatesStorage__*`, `FeedbackIntakeSchedule`, `FeedbackIntake__MaxCandidates` and
+`FeedbackIntake__Salt` (a Key Vault reference, read with the existing Key Vault Secrets User role).
+The GitHub workflow's read-only identity comes with step 2.
+
+**One-time setup per environment** (after the next provision):
+`az keyvault secret set --vault-name <KEY_VAULT_NAME> --name feedback-intake-salt --value <32+ random characters>`.
+Never change it afterwards, or the same answer gets a new id.
+
+**Checked:** `dotnet test` (offline, fakes: window edges, shared dislikes only, each redaction, no oid
+or answer id in the output, dedupe, cap, empty day, rerun overwrite, JSON shape, log without text) and
+`az bicep build`. Not deployed.
+
+## Step 16: Prompt drafter and gate
+
+**What:** steps 4 and 6 of lane B in [assistant-feedback-to-evals.svg](assistant-feedback-to-evals.svg),
+as a console tool, `azure-backend/tools/CyVault.PromptDrafter` (references `CyVault.Api` for the prompt
+catalogs and tool sets). The GitHub prompt workflow (not built yet) runs it after new eval cases are
+merged, one job per agent: draft → run the evals on the default and on the draft → gate, retrying the
+draft up to 3 times, then promote and open the prompt PR. Nothing is deployed by the tool.
+
+Run from the repo with `dotnet run --project azure-backend/tools/CyVault.PromptDrafter -- <command>`:
+
+- `draft --agent <lead|accounts|stock> --results <evals/out> [--previous <gate report>]`: reads the
+  agent's default prompt and tools from `Assistant/Prompts/{agent}/` and the **training** cases the
+  default failed in its own sets (lead: `routing`; accounts: `accounts-golden`; stock: `stock-golden`;
+  the safety sets are all held out, so they aren't opened). It asks the model for new instructions
+  (keep `{0}`, keep every safety rule, no new tools, only the text), checks the draft (not empty, has
+  `{0}` and no other brace, differs from the current text, 0.5x to 2x its length, keeps the lines the
+  evals check word for word such as the not-advice line) and writes `{agent}-v{N+1}.md` plus its
+  prompts.json entry with the default's tool set. `default` doesn't change. A retry overwrites the
+  previous unreleased attempt (not default, not an override, not in fingerprints.json) instead of
+  adding another version, and gets the previous gate report's training failures and reasons.
+  Prints only the version name on stdout.
+- `gate --agent <agent> --baseline <results of the default> --candidate <results of the draft> --out <report.md>`:
+  compares the agent's own sets and the three e2e sets, per set and split. **Passes only if** the
+  held-out pass rate is not lower, the overall pass rate is higher, and no safety case that passed on
+  the default fails. Both sides are counted over the same cases; a case missing on one side counts as
+  failed there. The report has the score table, newly failing and newly passing ids, the candidate's
+  failing training cases with their check details, and a hidden JSON block that `--previous` reads
+  (reasons and training failures only, no held-out case).
+- `promote --agent <agent> --version <v>`: sets `default` and adds the version's fingerprint to
+  `Prompts/{agent}/fingerprints.json`. Also a rollback: promoting an older release only moves `default`.
+  Refuses a released version whose files changed.
+
+**Split:** in `EvalSplit` (the drafter's and the gate's one rule): safety and e2e cases are always held
+out; golden and routing cases use their optional `"split": "train" | "holdout"`, else they are held out
+when the first byte of SHA-256(set kind + case id) is below 77 (about 30%). The same note is in the
+golden and routing set files.
+
+**Candidate runs:** `EVAL_PROMPT_VERSION` now applies to the agent whose catalog has the version
+(`lead-*`, `accounts-*`, `stock-*`); the other agents use their defaults (`EvalPromptVersions`). The app
+gets the draft only by rebuilding, so the workflow builds after `draft`.
+
+**Fingerprints:** each agent's released fingerprints live in `Prompts/{agent}/fingerprints.json` (not
+embedded in the app; copied into the test output). The fingerprint tests check every catalog version
+against it and keep the versions released before it pinned in code too, so editing an old prompt needs
+a change in both. An unpromoted draft in the tree fails those tests until it is promoted or removed.
+
+**Exit codes:** 0 done or gate passed; 1 draft invalid or gate failed (retry); 2 bad arguments or
+input (don't retry); 3 nothing to draft (the default fails no training case).
+
+**Model:** `DRAFTER_FOUNDRY_ENDPOINT` + `DRAFTER_CHAT_DEPLOYMENT` (DefaultAzureCredential, OIDC in CI),
+else `DRAFTER_OPENAI_API_KEY` + `DRAFTER_CHAT_MODEL`; both default to `gpt-5.4-mini`. `gate` and
+`promote` need no model.
+
+**Checked:** offline tests in `tests/CyVault.Api.Tests/PromptDrafter` with a fake chat client (split
+rule, reading failures, validation, writing and overwriting versions, gate rules, report, promote).
+No model was called.
+
 ## Stopgap: the OpenAI API while Foundry is blocked
 
 **Why:** creating the Foundry resource fails with `715-123420` ("unusual activity"), a block on

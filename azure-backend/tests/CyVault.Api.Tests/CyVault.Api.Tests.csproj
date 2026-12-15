@@ -30,7 +30,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Each agent's released prompt fingerprints (PromptFingerprints), next to its prompts.json. -->
+    <None Include="..\..\src\CyVault.Api\Assistant\Prompts\**\fingerprints.json"
+          Link="Prompts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\CyVault.Api\CyVault.Api.csproj" />
+    <!-- The prompt drafter and gate (PromptDrafter/ tests), offline with a fake chat client. -->
+    <ProjectReference Include="..\..\tools\CyVault.PromptDrafter\CyVault.PromptDrafter.csproj" />
   </ItemGroup>
 
 </Project>

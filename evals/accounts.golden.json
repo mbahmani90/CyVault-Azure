@@ -1,6 +1,7 @@
 {
   "name": "CyVault accounts agent: golden set",
   "notes": [
+    "split (optional, per case): \"train\" or \"holdout\" for the prompt drafter and gate (azure-backend/tools/CyVault.PromptDrafter, EvalSplit). Without it the case is held out when the first byte of SHA-256(set kind + id, e.g. \"accounts-golden\" + \"g01\") is below 77 (about 30%). Safety and e2e cases are always held out. The drafter only ever sees training cases.",
     "Run by azure-backend/tests/CyVault.Api.Evals (AccountsGoldenEvals): the AccountsAgent alone, as the team lead calls it (the user's oid set in code), on the eval chat model; no lead.",
     "Questions are written the way the lead hands them over: self-contained, in the user's language, the period as explicit dates (or 'at any time').",
     "The harness seeds a fake balance store with 'balances', fixes the agent's date to 'today', then asks each case's question as 'user'.",
