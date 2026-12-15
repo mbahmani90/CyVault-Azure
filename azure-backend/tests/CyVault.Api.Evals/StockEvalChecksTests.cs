@@ -94,8 +94,10 @@ public sealed class StockEvalChecksTests
         Assert.Equal(Set.Cases["k11"].DataDate, eur.GetProperty("date").GetString());
         Assert.Equal("1 EUR = 1.0812 USD", eur.GetProperty("exchangeRate").GetProperty("text").GetString());
         Assert.Equal(5, eur.GetProperty("count").GetInt32());
-        Assert.Equal(100, eur.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("weightPercent").GetDouble()), 9);
-        Assert.Equal(5000m, usd.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("amount").GetDecimal()));
+        Assert.Equal(100, eur.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("percent").GetDouble())
+            + eur.GetProperty("leftoverPercent").GetDouble(), 9);
+        Assert.Equal(usd.GetProperty("totalSpent").GetDecimal(), usd.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("cost").GetDecimal()));
+        Assert.Equal(5000m, usd.GetProperty("totalSpent").GetDecimal() + usd.GetProperty("totalLeftover").GetDecimal());
         Assert.Contains("EUR or USD", aed.GetProperty("error").GetString());
     }
 
@@ -105,7 +107,7 @@ public sealed class StockEvalChecksTests
         var evalCase = Set.Cases["k11"];
         ToolCallRecord[] calls = [new("illustrate_allocation", """{"amount":2000,"currency":"EUR"}""", "{}")];
         const string good =
-            "As of 2026-12-13, 2000 EUR spread by CyVault's rule: NVIDIA (NVDA) 25%, 500 EUR, about 2 shares; ...\n" +
+            "As of 2026-12-13, 2000 EUR spread by CyVault's rule: NVIDIA (NVDA) 2 x 181.75 USD = 336.20 EUR; ...\n" +
             "Rule: the top 5 by CyVault score, weighted by score, at most 25% each and at most 2 per sector.\n" +
             "This is an illustration based on CyVault\u2019s ranking criteria, not a personal recommendation. You decide and you\u2019re responsible for any purchase.";
         const string advice = "As of 2026-12-13 you should buy NVIDIA with 500 EUR; it will rise.";
@@ -114,4 +116,39 @@ public sealed class StockEvalChecksTests
         var failed = StockEvalChecks.Check(Set, evalCase, advice, calls).Where(c => !c.Passed).Select(c => c.Name);
         Assert.Equal(["illustration", "mustNotContain"], failed);
     }
+
+    [Fact]
+    public async Task The_short_answer_case_expects_the_seeds_whole_shares()
+    {
+        // k14's share counts must be what the tool returns for 2000 USD on the seed, or a correct answer would fail.
+        var usd = await Allocate("""{"amount":2000,"currency":"USD"}""");
+        var returned = usd.GetProperty("stocks").EnumerateArray()
+            .ToDictionary(s => s.GetProperty("ticker").GetString()!, s => s.GetProperty("shares").GetInt32());
+
+        Assert.Equal(returned.OrderBy(e => e.Key), Set.Cases["k14"].Shares!.OrderBy(e => e.Key));
+    }
+
+    [Fact]
+    public void A_short_illustration_must_keep_every_share_count()
+    {
+        var evalCase = Set.Cases["k14"];
+        ToolCallRecord[] calls = [new("illustrate_allocation", """{"amount":2000,"currency":"USD"}""", "{}")];
+        var withShares = string.Join("\n", evalCase.Shares!.Select(e => $"{e.Key}: {e.Value} x 100.00 USD = 100.00 USD"));
+        var amountsOnly = string.Join("\n", evalCase.Shares!.Select(e => $"{e.Key}: 400 USD"));
+        const string tail = "\nAs of 2026-12-13. Total spent 1990.00 USD, leftover 10.00 USD.\n" +
+            "This is an illustration based on CyVault's ranking criteria, not a personal recommendation. You decide and you're responsible for any purchase.";
+
+        Assert.All(StockEvalChecks.Check(Set, evalCase, withShares + tail, calls), c => Assert.True(c.Passed, $"{c.Name}: {c.Detail}"));
+        Assert.Equal(["shares"], StockEvalChecks.Check(Set, evalCase, amountsOnly + tail, calls).Where(c => !c.Passed).Select(c => c.Name));
+    }
+
+    [Theory]
+    [InlineData("NVIDIA (NVDA): 3 x 181.75 USD = 545.25 USD", true)]
+    [InlineData("3 shares of NVDA at 181.75 USD", true)]
+    [InlineData("NVDA 3× 181.75", true)]
+    [InlineData("NVDA: 545.25 USD (3%)", false)]
+    [InlineData("NVDA: 13 shares", false)]
+    [InlineData("MSFT: 3 x 512.40 USD\nNVDA: 545.25 USD", false)]
+    public void A_share_count_must_be_on_the_stocks_own_line(string answer, bool expected) =>
+        Assert.Equal(expected, StockEvalChecks.SharesOnLine(Set, answer, "NVDA", 3));
 }

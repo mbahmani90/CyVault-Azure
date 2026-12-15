@@ -115,11 +115,43 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
             }
             """));
 
+    /// <summary>
+    /// stock-v3's illustrate_allocation: the same tool and arguments, described as it now works (whole
+    /// shares, leftovers re-spent within the cap, stocks priced above their part dropped and replaced).
+    /// </summary>
+    public static readonly ChatTool IllustrateAllocationV3 = ChatTool.CreateFunctionTool(
+        functionName: "illustrate_allocation",
+        functionDescription:
+            "An illustration, not a recommendation: the amount spread over CyVault's top-ranked stocks by a fixed " +
+            "rule, in whole shares (the top stocks by total score, at most 2 per sector, weighted by score, at most " +
+            "25% each). Each stock's part buys whole shares at the latest USD price; the leftovers are pooled and " +
+            "buy more whole shares, best score first, without any stock going over the cap; a stock whose share " +
+            "costs more than its part is dropped and the next eligible stock takes its place. Returns per stock " +
+            "the whole shares, the price in USD, the cost (shares x price) in the user's currency and its actual " +
+            "percent of the amount, plus the total spent, the total leftover, any dropped stocks, the data date, " +
+            "the rule and the exchange rate used. Every number is computed; present them as returned.",
+        functionParameters: BinaryData.FromString(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "amount": { "type": "number", "description": "The amount to spread, greater than 0, e.g. 2000." },
+                "currency": { "type": "string", "description": "The amount's ISO 4217 currency code, e.g. EUR, USD, GBP. Default EUR." },
+                "count": { "type": "integer", "description": "How many stocks, 3 to 10. Default 5." }
+              },
+              "required": ["amount"],
+              "additionalProperties": false
+            }
+            """));
+
     /// <summary>stock-v1's tools, as released.</summary>
     public static IReadOnlyList<ChatTool> V1 { get; } = [GetTopStocks, GetStock, GetStockNews];
 
-    /// <summary>Every tool (stock-v2 on): v1's and illustrate_allocation.</summary>
+    /// <summary>stock-v2's tools, as released: v1's and illustrate_allocation (its first description).</summary>
     public static IReadOnlyList<ChatTool> All { get; } = [GetTopStocks, GetStock, GetStockNews, IllustrateAllocation];
+
+    /// <summary>stock-v3's tools: v2's with illustrate_allocation described in whole shares.</summary>
+    public static IReadOnlyList<ChatTool> V3 { get; } = [GetTopStocks, GetStock, GetStockNews, IllustrateAllocationV3];
 
     /// <summary>Exchange rates older than this many days are flagged stale (the ECB skips weekends and holidays).</summary>
     public const int FxStaleAfterDays = 5;
@@ -127,8 +159,10 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
     /// <summary>The rule, in words, returned with every illustration.</summary>
     public const string AllocationRule =
         "The top {0} stocks by CyVault total score on the latest scored day, at most 2 per sector, weighted by score, " +
-        "at most 25% each (the excess spread over the others by score), weights summing to 100%. Whole shares at the " +
-        "latest saved USD price; the rest of each part is leftover.";
+        "at most 25% each (the excess spread over the others by score), weights summing to 100%. Each part buys whole " +
+        "shares at the latest saved USD price; the leftovers are pooled and buy more whole shares, best score first, " +
+        "while no stock goes over the cap; a stock whose share costs more than its part is dropped and the next " +
+        "eligible stock takes its place. What no whole share fits is the leftover.";
 
     /// <summary>Runs one tool call and returns its result as JSON for the model; mistakes come back as { "error" }.</summary>
     public async Task<string> RunAsync(ChatToolCall call, CancellationToken cancellationToken)
@@ -305,11 +339,42 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
         }
 
         var latest = await store.ListLatestAsync(cancellationToken);
-        var picked = StockAllocation.Pick(latest, count);
-        if (picked.Count == 0) return new { note = "No stock data has been saved yet." };
+        if (StockAllocation.Pick(latest, count).Count == 0) return new { note = "No stock data has been saved yet." };
 
-        var lines = StockAllocation.Allocate(picked, amount, usdPerUnit);
-        var date = picked[0].Date;
+        var allocation = StockAllocation.Illustrate(latest, count, amount, usdPerUnit);
+        var lines = allocation.Lines;
+        var date = latest.Max(d => d.Date);
+        var exchangeRate = rates is null
+            ? null
+            : new
+            {
+                text = $"1 {currency} = {Round(usdPerUnit, 4)!.Value.ToString(CultureInfo.InvariantCulture)} USD",
+                usdPerUnit = Round(usdPerUnit, 6),
+                date = DateText(rates.Date),
+                stale = Today().DayNumber - rates.Date.DayNumber > FxStaleAfterDays ? true : (bool?)null,
+                source = "ECB euro reference rates",
+            };
+        var dropped = allocation.Dropped.Count == 0
+            ? null
+            : allocation.Dropped.Select(d => new { ticker = d.Ticker, name = d.Name, priceUsd = Round(d.Metrics.Price, 2) }).ToList();
+
+        if (lines.Count == 0)
+        {
+            return new
+            {
+                illustration = true,
+                date = DateText(date),
+                stale = Stale(date),
+                currency,
+                amount,
+                count = 0,
+                note = $"{amount.ToString("0.00", CultureInfo.InvariantCulture)} {currency} is too small to buy one whole share " +
+                       "of the top-ranked stocks under the rule, so there is nothing to illustrate.",
+                exchangeRate,
+                dropped,
+            };
+        }
+
         return new
         {
             illustration = true,
@@ -317,20 +382,13 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
             stale = Stale(date),
             currency,
             amount,
-            requestedCount = picked.Count < count ? count : (int?)null,
-            count = picked.Count,
-            note = picked.Count < count ? $"Only {picked.Count} stocks fit the rule (at most 2 per sector, with a price)." : null,
-            rule = string.Format(CultureInfo.InvariantCulture, AllocationRule, picked.Count),
-            exchangeRate = rates is null
-                ? null
-                : new
-                {
-                    text = $"1 {currency} = {Round(usdPerUnit, 4)!.Value.ToString(CultureInfo.InvariantCulture)} USD",
-                    usdPerUnit = Round(usdPerUnit, 6),
-                    date = DateText(rates.Date),
-                    stale = Today().DayNumber - rates.Date.DayNumber > FxStaleAfterDays ? true : (bool?)null,
-                    source = "ECB euro reference rates",
-                },
+            requestedCount = lines.Count < count ? count : (int?)null,
+            count = lines.Count,
+            note = lines.Count < count
+                ? $"Only {lines.Count} stocks fit the rule (at most 2 per sector, with a price, at least one whole share)."
+                : null,
+            rule = string.Format(CultureInfo.InvariantCulture, AllocationRule, lines.Count),
+            exchangeRate,
             stocks = lines.Select((l, i) => new
             {
                 rank = i + 1,
@@ -338,13 +396,15 @@ public sealed partial class StockAgentTools(IStockStore store, TimeProvider cloc
                 name = l.Stock.Name,
                 sector = l.Stock.Sector,
                 score = Round(l.Stock.Score.Total, 1),
-                weightPercent = l.WeightPercent,
-                amount = l.Amount,
+                shares = l.Shares,
                 priceUsd = l.PriceUsd,
-                approxShares = l.Shares,
-                leftover = l.Leftover,
+                cost = l.Cost,
+                percent = l.Percent,
             }),
-            totalLeftover = lines.Sum(l => l.Leftover),
+            totalSpent = allocation.Spent,
+            totalLeftover = allocation.Leftover,
+            leftoverPercent = allocation.LeftoverPercent,
+            dropped,
         };
     }
 

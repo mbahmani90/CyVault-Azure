@@ -40,11 +40,25 @@ public static class TeamLeadTools
             "no investment advice. Returns its answer.",
         functionParameters: QuestionParameters);
 
+    /// <summary>lead-v3's stock tool: v2's, with the illustration described in whole shares (shares x price = cost).</summary>
+    public static readonly ChatTool AskStockAgentV3 = ChatTool.CreateFunctionTool(
+        functionName: ToolName(StockAgent.AgentId),
+        functionDescription:
+            "Asks the stock agent, which answers from CyVault's nightly scores of S&P 500 stocks: the " +
+            "best-ranked stocks overall or in a sector, one stock's price, P/E, metrics and scores, one " +
+            "stock's recent news, and an illustration of how an amount of money could be spread over the " +
+            "top-ranked stocks by a fixed rule, in whole shares (per stock: shares x USD price = cost in the " +
+            "user's currency, plus the total spent and the leftover). It gives no investment advice. Returns its answer.",
+        functionParameters: QuestionParameters);
+
     /// <summary>lead-v1's tools, as released.</summary>
     public static IReadOnlyList<ChatTool> All { get; } = [AskAccountsAgent, AskStockAgent];
 
     /// <summary>lead-v2's tools: the stock tool also covers allocation illustrations.</summary>
     public static IReadOnlyList<ChatTool> V2 { get; } = [AskAccountsAgent, AskStockAgentV2];
+
+    /// <summary>lead-v3's tools: the stock tool's illustrations are in whole shares.</summary>
+    public static IReadOnlyList<ChatTool> V3 { get; } = [AskAccountsAgent, AskStockAgentV3];
 
     /// <summary>The lead's tool for the sub-agent called <paramref name="agent"/>.</summary>
     public static string ToolName(string agent) => $"ask_{agent}_agent";

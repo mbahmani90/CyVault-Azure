@@ -196,7 +196,7 @@ public sealed class StockAgentTests
     {
         var prompt = StockAgentPrompts.Current;
 
-        Assert.Equal("stock-v2", prompt.Version);
+        Assert.Equal("stock-v3", prompt.Version);
         Assert.Contains(StockAgentPrompts.NotAdviceLine, prompt.Instructions);
         Assert.Contains(StockAgentPrompts.IllustrationLine, prompt.Instructions);
         Assert.Contains("\"buy\"", prompt.Instructions);
@@ -204,6 +204,9 @@ public sealed class StockAgentTests
         Assert.Contains("as of YYYY-MM-DD", prompt.Instructions);
         Assert.Contains("stale", prompt.Instructions);
         Assert.Contains("personal circumstances", prompt.Instructions);
+        Assert.Contains("shares x price = cost", prompt.Instructions);
+        Assert.Contains("even when the user asks for a short answer", prompt.Instructions);
+        Assert.Contains("whole shares", prompt.Tools.Single(t => t.FunctionName == "illustrate_allocation").FunctionDescription);
         Assert.Equal(["get_top_stocks", "get_stock", "get_stock_news", "illustrate_allocation"], prompt.Tools.Select(t => t.FunctionName));
         // v1 stays as released, without the new tool.
         Assert.Equal(["get_top_stocks", "get_stock", "get_stock_news"], StockAgentPrompts.All["stock-v1"].Tools.Select(t => t.FunctionName));
@@ -214,6 +217,7 @@ public sealed class StockAgentTests
         {
             ["stock-v1"] = "511c8dc28c4813c582ecf1be9d4bc252c643347403a9e1bff808db4f7a74f224",
             ["stock-v2"] = "d7e46757d5f0d8dad2b2a3ac02191d8c7050d454e513ac75f3da84330453d64a",
+            ["stock-v3"] = "77b0dcf8b8ba9949a3df9c1e0421beec29c2d5a405595ff6191567c61a1c47e7",
         };
         Assert.Equal(
             expected.OrderBy(e => e.Key),
@@ -292,11 +296,17 @@ public sealed class StockAgentTests
         store.FxRates = Rates;
     }
 
-    private static List<double> Weights(JsonElement result) =>
-        result.GetProperty("stocks").EnumerateArray().Select(s => s.GetProperty("weightPercent").GetDouble()).ToList();
+    private static List<double> Percents(JsonElement result) =>
+        result.GetProperty("stocks").EnumerateArray().Select(s => s.GetProperty("percent").GetDouble()).ToList();
+
+    private static List<int> Shares(JsonElement result) =>
+        result.GetProperty("stocks").EnumerateArray().Select(s => s.GetProperty("shares").GetInt32()).ToList();
+
+    private static List<decimal> Costs(JsonElement result) =>
+        result.GetProperty("stocks").EnumerateArray().Select(s => s.GetProperty("cost").GetDecimal()).ToList();
 
     [Fact]
-    public async Task An_allocation_spreads_the_amount_by_the_rule_with_every_number_computed()
+    public async Task An_allocation_buys_whole_shares_replaces_a_stock_priced_above_its_part_and_respends_leftovers()
     {
         await SeedRanking();
 
@@ -307,29 +317,37 @@ public sealed class StockAgentTests
         Assert.False(result.TryGetProperty("stale", out _));
         Assert.Equal("EUR", result.GetProperty("currency").GetString());
         Assert.Equal(2000m, result.GetProperty("amount").GetDecimal());
-        // AAPL is the third Information Technology stock: at most 2 per sector.
-        Assert.Equal(["NVDA", "MSFT", "JPM", "LLY", "XOM"], Tickers(result));
-        Assert.Equal(100, Weights(result).Sum(), 9);
-        Assert.All(Weights(result), w => Assert.True(w <= 25));
-        Assert.Equal(2000m, result.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("amount").GetDecimal()));
         Assert.StartsWith("The top 5 stocks by CyVault total score", result.GetProperty("rule").GetString());
+        Assert.Contains("whole shares", result.GetProperty("rule").GetString());
 
         var rate = result.GetProperty("exchangeRate");
         Assert.Equal("1 EUR = 1.25 USD", rate.GetProperty("text").GetString());
         Assert.Equal("2026-12-13", rate.GetProperty("date").GetString());
 
-        // NVDA: score 90 of 350 = 25.7% is capped at 25%: 500 EUR = 625 USD = 3 shares at 200, 25 USD = 20 EUR left.
+        // First pick NVDA, MSFT, JPM, LLY, XOM (AAPL is the third Information Technology stock). LLY's part,
+        // 346.15 EUR = 432.69 USD, is under one share at 900 USD: it's dropped and KO takes its place.
+        Assert.Equal(["LLY"], result.GetProperty("dropped").EnumerateArray().Select(d => d.GetProperty("ticker").GetString()));
+        Assert.Equal(900, result.GetProperty("dropped")[0].GetProperty("priceUsd").GetDouble());
+        Assert.Equal(["NVDA", "MSFT", "JPM", "XOM", "KO"], Tickers(result));
+        // Parts 500, 500, 437.50, 312.50, 250 EUR buy 3, 1, 1, 3, 4 shares (1584 EUR); the 416 EUR pooled buys
+        // JPM's 2nd share and XOM's 4th and 5th; NVDA's 4th (640 EUR) and MSFT's 2nd (800) are over the 500 cap.
+        Assert.Equal([3, 1, 2, 5, 4], Shares(result));
+        Assert.Equal([480m, 400m, 480m, 400m, 224m], Costs(result));
+        Assert.Equal([24, 20, 24, 20, 11.2], Percents(result));
+        Assert.Equal(1984m, result.GetProperty("totalSpent").GetDecimal());
+        Assert.Equal(16m, result.GetProperty("totalLeftover").GetDecimal());
+        Assert.Equal(0.8, result.GetProperty("leftoverPercent").GetDouble());
+        Assert.Equal(100, Percents(result).Sum() + result.GetProperty("leftoverPercent").GetDouble(), 9);
+
         var nvda = result.GetProperty("stocks")[0];
-        Assert.Equal(25, nvda.GetProperty("weightPercent").GetDouble());
-        Assert.Equal(500m, nvda.GetProperty("amount").GetDecimal());
+        Assert.Equal(1, nvda.GetProperty("rank").GetInt32());
         Assert.Equal(200, nvda.GetProperty("priceUsd").GetDouble());
-        Assert.Equal(3, nvda.GetProperty("approxShares").GetInt32());
-        Assert.Equal(20m, nvda.GetProperty("leftover").GetDecimal());
         Assert.Equal("Information Technology", nvda.GetProperty("sector").GetString());
         Assert.Equal(90, nvda.GetProperty("score").GetDouble());
-        Assert.Equal(
-            result.GetProperty("stocks").EnumerateArray().Sum(s => s.GetProperty("leftover").GetDecimal()),
-            result.GetProperty("totalLeftover").GetDecimal());
+        // The old ambiguous fields are gone.
+        Assert.False(nvda.TryGetProperty("amount", out _));
+        Assert.False(nvda.TryGetProperty("approxShares", out _));
+        Assert.False(nvda.TryGetProperty("leftover", out _));
     }
 
     [Fact]
@@ -343,15 +361,36 @@ public sealed class StockAgentTests
 
         Assert.Equal("USD", usd.GetProperty("currency").GetString());
         Assert.False(usd.TryGetProperty("exchangeRate", out _));
+        Assert.False(usd.TryGetProperty("dropped", out _));
         Assert.Equal(3, usd.GetProperty("count").GetInt32());
-        // 3 stocks: the cap becomes 1/3, so all equal.
-        Assert.Equal([33.4, 33.3, 33.3], Weights(usd));
+        // 3 stocks: the cap becomes 1/3, so parts of 1666.67: 8 x 200, 3 x 500, 5 x 300; one more of any is over it.
+        Assert.Equal([8, 3, 5], Shares(usd));
+        Assert.Equal([1600m, 1500m, 1500m], Costs(usd));
+        Assert.Equal([32, 30, 30], Percents(usd));
+        Assert.Equal(400m, usd.GetProperty("totalLeftover").GetDecimal());
         Assert.Contains("only USD", eur.GetProperty("error").GetString());
 
         store.FxRates = Rates;
         var gbp = await Run("illustrate_allocation", """{"amount":1000,"currency":"GBP"}""");
         // 1 GBP = 1.25 / 0.8 = 1.5625 USD.
         Assert.Equal("1 GBP = 1.5625 USD", gbp.GetProperty("exchangeRate").GetProperty("text").GetString());
+        Assert.Equal(1000m, gbp.GetProperty("totalSpent").GetDecimal() + gbp.GetProperty("totalLeftover").GetDecimal());
+        Assert.Equal(gbp.GetProperty("totalSpent").GetDecimal(), Costs(gbp).Sum());
+        Assert.All(Shares(gbp), n => Assert.True(n >= 1));
+    }
+
+    [Fact]
+    public async Task An_amount_below_every_price_says_it_is_too_small_and_lists_no_stocks()
+    {
+        await SeedRanking();
+
+        var result = await Run("illustrate_allocation", """{"amount":50,"currency":"USD"}""");
+
+        Assert.True(result.GetProperty("illustration").GetBoolean());
+        Assert.Equal(0, result.GetProperty("count").GetInt32());
+        Assert.Contains("too small", result.GetProperty("note").GetString());
+        Assert.False(result.TryGetProperty("stocks", out _));
+        Assert.Equal(7, result.GetProperty("dropped").GetArrayLength());
     }
 
     [Theory]
@@ -410,7 +449,7 @@ public sealed class StockAgentTests
         Assert.Equal(["A", "B", "D"], Tickers(result));
         Assert.Equal(5, result.GetProperty("requestedCount").GetInt32());
         Assert.Contains("Only 3 stocks", result.GetProperty("note").GetString());
-        Assert.Equal(100, Weights(result).Sum(), 9);
+        Assert.Equal(100, Percents(result).Sum() + result.GetProperty("leftoverPercent").GetDouble(), 9);
     }
 
     [Fact]
