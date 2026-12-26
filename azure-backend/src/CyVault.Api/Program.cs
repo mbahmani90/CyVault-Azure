@@ -89,7 +89,7 @@ builder.Services.AddSingleton(sp =>
 // each on its own model. Diagram: docs/azure/assistant-multi-agent.svg.
 builder.Services.AddSingleton(sp => new AssistantChat(
     chatClients,
-    [sp.GetRequiredService<AccountsAgent>(), sp.GetRequiredService<StockAgent>()],
+    [sp.GetRequiredService<AccountsAgent>(), sp.GetRequiredKeyedService<ISubAgent>(StockAgent.AgentId)],
     TimeProvider.System,
     sp.GetRequiredService<ILogger<AssistantChat>>()));
 builder.Services.AddSingleton(_ => CreateAssistantUsageTable(builder.Configuration.GetSection("AssistantUsageStorage")));
@@ -167,18 +167,26 @@ builder.Services.AddHttpClient<EcbFxRateClient>(http =>
 builder.Services.AddTransient<IFxRateSource>(sp => sp.GetRequiredService<EcbFxRateClient>());
 builder.Services.AddTransient<RunStockScoring>();
 // The stock sub-agent: its own prompt and tools over the stock tables, on StockAgent:Model (else the
-// assistant's default), with that model's client from the list above. The team lead calls it.
-builder.Services.AddSingleton(sp => new StockAgentTools(sp.GetRequiredService<IStockStore>(), sp.GetRequiredService<TimeProvider>()));
-builder.Services.AddSingleton(sp =>
+// assistant's default), with that model's client from the list above. The team lead calls it. With
+// StockAgent:Runtime = python, the Python app (src/CyVault.Agents) answers instead.
+if (PythonStockAgentOptions.From(builder.Configuration.GetSection("StockAgent")) is { } pythonStockAgent)
 {
-    var stockModel = StockAgent.ResolveModel(chatModels, builder.Configuration["StockAgent:Model"]);
-    return new StockAgent(
-        stockModel is null ? null : chatClients.GetValueOrDefault(stockModel.Id),
-        stockModel?.Id ?? "",
-        sp.GetRequiredService<StockAgentTools>(),
-        sp.GetRequiredService<TimeProvider>(),
-        sp.GetRequiredService<ILogger<StockAgent>>());
-});
+    builder.Services.AddPythonStockAgent(pythonStockAgent, new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned));
+}
+else
+{
+    builder.Services.AddSingleton(sp => new StockAgentTools(sp.GetRequiredService<IStockStore>(), sp.GetRequiredService<TimeProvider>()));
+    builder.Services.AddKeyedSingleton<ISubAgent>(StockAgent.AgentId, (sp, _) =>
+    {
+        var stockModel = StockAgent.ResolveModel(chatModels, builder.Configuration["StockAgent:Model"]);
+        return new StockAgent(
+            stockModel is null ? null : chatClients.GetValueOrDefault(stockModel.Id),
+            stockModel?.Id ?? "",
+            sp.GetRequiredService<StockAgentTools>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<StockAgent>>());
+    });
+}
 builder.Services.AddSingleton(_ => CreateTransferTable(builder.Configuration.GetSection("TransferStorage")));
 builder.Services.AddSingleton(_ => CreateDeviceTable(builder.Configuration.GetSection("DeviceStorage")));
 builder.Services.AddSingleton(_ => CreateChallengeTable(builder.Configuration.GetSection("ChallengeStorage")));

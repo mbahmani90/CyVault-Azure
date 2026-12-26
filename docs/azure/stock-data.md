@@ -100,6 +100,7 @@ Pure code in `Stock/Domain/StockScoring.cs`, unit tested.
 | `StockStorage__DailyTableName`, `__NewsTableName` | `stockdaily`, `stocknews` | same |
 | `AzureWebJobs.StockScoring.Disabled` | not set (enabled) | `true` (disabled) |
 | `StockAgent__Model` | not set (the assistant's default model) | empty, in `local.settings.sample.json` |
+| `StockAgent__Runtime`, `__Url`, `__Audience` | not set (`csharp`: the agent below) | `csharp`; `python` uses the [Python agent](../../azure-backend/src/CyVault.Agents/README.md#use-the-python-agent-locally) |
 
 ## StockAgent (phase 2)
 
