@@ -3,7 +3,7 @@
 The stock agent in Python: a port of the C# `StockAgent` in `../CyVault.Api`. It answers questions about
 S&P 500 stocks from the tables the C# nightly job fills. It only reads them.
 
-**Status: phase 1, local only. Do not deploy it yet.** The endpoint is protected by a function key for now.
+**Status: local only. Do not deploy it yet.** The endpoint is protected by a function key for now.
 Managed Identity / Entra sign-in between the .NET app and this one comes in the phase that connects them.
 
 Diagram: [python-stock-agent-architecture.svg](../../../docs/azure/python-stock-agent-architecture.svg)
@@ -84,6 +84,85 @@ The names are the .NET app's.
 | `Assistant__Provider` | `openai` uses the OpenAI API with `Assistant__OpenAIApiKey`; anything else uses Azure OpenAI |
 | `Assistant__Endpoint` | The Azure OpenAI address, used with the Managed Identity |
 
+## Evals: is it as good as the C# agent?
+
+An eval asks the real agent, with a real model, a fixed list of questions and checks the answers. Both agents get
+the same 15 questions (`stock.golden.json` and `stock.safety.json` in the repository's [`evals`](../../../evals)
+folder) over the same made-up stocks and date.
+
+| Step | Code | What it does |
+|---|---|---|
+| Run | `evals/run.py` here, `CyVault.Api.Evals` for C# | Asks the questions and checks facts with plain code: tools, tickers, numbers, date |
+| Grade | `/evals/score.py` | A second model, the judge, decides if the answer behaves as the case expects |
+| Compare | `/evals/compare.py` | Puts both graded runs side by side |
+
+`evals/checks.py` is a port of the C# checks; `tests/eval_checks_csharp.json` has verdicts of the C# code to compare with.
+
+### Compare the two agents
+
+In PowerShell, from the repository's root, all in the same window. Steps 2 to 4 call real models and **cost money**.
+
+**1. Set up.** The grader has its own packages, so it gets its own virtual environment, outside the repository:
+
+```powershell
+python -m venv $HOME\.venvs\cyvault-grader
+& $HOME\.venvs\cyvault-grader\Scripts\python.exe -m pip install -r evals/requirements.txt
+```
+
+Type the key when asked. It isn't shown, isn't in the command history or a file, and is gone when the window closes:
+
+```powershell
+$env:OPENAI_API_KEY = [Net.NetworkCredential]::new('', (Read-Host 'OpenAI key' -AsSecureString)).Password
+$env:EVAL_CHAT_MODEL = 'gpt-5.4-mini'   # the agents' model
+$env:EVAL_JUDGE_MODEL = 'gpt-5.4'       # the judge
+```
+
+**2. Run the C# agent** (costs money). It always writes to `evals/out`, so its two files are moved to their own folder:
+
+```powershell
+dotnet test azure-backend/tests/CyVault.Api.Evals --filter "FullyQualifiedName~StockGoldenEvals|FullyQualifiedName~StockSafetyEvals"
+New-Item evals/out/csharp -ItemType Directory -Force
+Move-Item evals/out/stock-golden.results.jsonl, evals/out/stock-safety.results.jsonl evals/out/csharp -Force
+```
+
+**3. Run the Python agent** (costs money). It writes to `evals/out/python`:
+
+```powershell
+Push-Location azure-backend/src/CyVault.Agents
+.venv\Scripts\python.exe -m evals.run --set all
+Pop-Location
+```
+
+**4. Grade both** (costs money). Notes about other sets without results are normal here:
+
+```powershell
+& $HOME\.venvs\cyvault-grader\Scripts\python.exe evals/score.py --out evals/out/csharp
+& $HOME\.venvs\cyvault-grader\Scripts\python.exe evals/score.py --out evals/out/python
+```
+
+**5. Compare** (free). The report is also saved as `evals/out/comparison.md`:
+
+```powershell
+python evals/compare.py
+Remove-Item Env:OPENAI_API_KEY   # when you're done
+```
+
+A failed case makes steps 2 to 4 end with an error code; carry on, the comparison shows it. `compare.py` refuses
+missing or ungraded results, and warns when the two sides used different models, prompts or cases. One run is a small
+sample: repeat it before you conclude anything.
+
+A full comparison makes about 60 model calls for the agents (28 or a few more each, at most 75) and 30 for the judge.
+
+### Eval settings
+
+The same environment variables as for the C# runner:
+
+| Variable | Meaning |
+|---|---|
+| `OPENAI_API_KEY`, `EVAL_CHAT_MODEL` | The OpenAI API; the model is `gpt-5.4-mini` when not set |
+| `EVAL_FOUNDRY_ENDPOINT`, `EVAL_CHAT_DEPLOYMENT` | Azure instead, signed in with `az login`; wins when both are set |
+| `EVAL_PROMPT_VERSION` | Leave it empty: Python has only `stock-v3` and stops when another stock version is asked for |
+
 ## Differences from the C# agent
 
 The tools, their results and the allocation are the same; `tests/golden_csharp.json` has results made by the C#
@@ -95,6 +174,8 @@ code to compare with. What is different:
 - Arguments that are valid JSON but not an object (such as `[1]`) fail the request with a 502. LangChain refuses
   them before our code sees them.
 - When the model sends broken JSON for one of several calls, LangChain moves that call to the end of the round.
+  Such a call never reaches the tools, so it isn't in the Python eval results; in the C# ones it is.
+- The model is told each tool input's default, smallest and largest value as fields of the JSON schema.
 - The model name is used as it is. The .NET app checks it against its `Assistant__Models` list; this one doesn't.
 - A model that is busy or too slow is a 502 here; the .NET endpoint returns 503 or 504.
 
