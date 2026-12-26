@@ -1,0 +1,5 @@
+# The app's packages plus what the tests need.
+-r requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+httpx2==2.18.2

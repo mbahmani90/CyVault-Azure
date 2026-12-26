@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 1580" width="1160" height="1580" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>CyVault: planned Python stock agent architecture</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <style>
+      .h { font-size: 15px; font-weight: 700; fill: #0f172a }
+      .b { font-size: 13px; font-weight: 600; fill: #0f172a }
+      .s { font-size: 12px; fill: #475569 }
+      .l { font-size: 12px; font-weight: 600; fill: #334155 }
+      .a { stroke: #475569; stroke-width: 1.6; fill: none; marker-end: url(#arrow) }
+      .d { stroke-dasharray: 5 4 }
+      .net { fill: #eff6ff; stroke: #3b82f6 }
+      .py { fill: #f0fdf4; stroke: #16a34a }
+      .layer { fill: #dcfce7; stroke: #16a34a }
+      .card { fill: #ffffff; stroke: #94a3b8 }
+      .ext { fill: #faf5ff; stroke: #9333ea }
+      .dev { fill: #fffbeb; stroke: #d97706 }
+    </style>
+  </defs>
+  <rect width="1160" height="1580" fill="#ffffff"/>
+
+  <text x="40" y="38" font-size="22" font-weight="700" fill="#0f172a">Python stock agent: planned architecture</text>
+  <text x="40" y="62" class="s">Not built yet. The .NET backend stays; only StockAgent moves to Python, in the debug environment first.</text>
+
+  <!-- App -->
+  <rect class="card" x="40" y="135" width="200" height="85" rx="8"/>
+  <text class="b" x="140" y="172" text-anchor="middle">CyVault app</text>
+  <text class="s" x="140" y="192" text-anchor="middle">Android · iOS (KMP)</text>
+  <text class="l" x="246" y="168">1 · JSON</text>
+
+  <!-- .NET -->
+  <rect class="net" x="300" y="90" width="820" height="150" rx="12"/>
+  <text class="h" x="320" y="117">.NET Function App (today)</text>
+  <rect class="card" x="320" y="135" width="180" height="85" rx="8"/>
+  <text class="b" x="410" y="166" text-anchor="middle">Auth + limits</text>
+  <text class="s" x="410" y="186" text-anchor="middle">checks token and</text>
+  <text class="s" x="410" y="202" text-anchor="middle">daily limits</text>
+  <rect class="card" x="540" y="135" width="220" height="85" rx="8"/>
+  <text class="b" x="650" y="166" text-anchor="middle">Team lead</text>
+  <text class="s" x="650" y="186" text-anchor="middle">picks the agents,</text>
+  <text class="s" x="650" y="202" text-anchor="middle">combines their answers</text>
+  <rect class="card" x="800" y="135" width="300" height="85" rx="8"/>
+  <text class="b" x="950" y="166" text-anchor="middle">AccountsAgent (stays C#)</text>
+  <text class="s" x="950" y="186" text-anchor="middle">private user balances</text>
+
+  <!-- .NET to Python -->
+  <text class="l" x="742" y="272">2 · StockQuestion</text>
+  <text class="s" x="742" y="289">HTTP + Managed Identity</text>
+  <text class="l" x="678" y="272" text-anchor="end">6 · StockAnswer</text>
+  <text class="s" x="678" y="289" text-anchor="end">answer + tokens used</text>
+
+  <!-- Python app -->
+  <rect class="py" x="300" y="310" width="560" height="550" rx="12"/>
+  <text class="h" x="320" y="336">Python Function App (new)</text>
+
+  <rect class="layer" x="320" y="350" width="520" height="80" rx="8"/>
+  <text class="h" x="340" y="376">API layer</text>
+  <text class="s" x="340" y="397">function_app.py: receives the HTTP request</text>
+  <text class="s" x="340" y="415">schemas.py: StockQuestion, StockAnswer (Pydantic)</text>
+
+  <rect class="layer" x="320" y="460" width="520" height="150" rx="8"/>
+  <text class="h" x="340" y="486">Agent layer (LangGraph)</text>
+  <rect class="card" x="340" y="500" width="200" height="90" rx="8"/>
+  <text class="b" x="440" y="528" text-anchor="middle">Tools step</text>
+  <text class="s" x="440" y="549" text-anchor="middle">Pydantic checks the input,</text>
+  <text class="s" x="440" y="566" text-anchor="middle">then runs the tool</text>
+  <rect class="card" x="620" y="500" width="200" height="90" rx="8"/>
+  <text class="b" x="720" y="528" text-anchor="middle">Model step</text>
+  <text class="s" x="720" y="549" text-anchor="middle">prompt + question,</text>
+  <text class="s" x="720" y="566" text-anchor="middle">asks the AI what to do</text>
+  <text class="s" x="580" y="524" text-anchor="middle">tool call</text>
+  <text class="s" x="580" y="580" text-anchor="middle">result</text>
+  <text class="l" x="452" y="629">4 · run the rules</text>
+
+  <rect class="layer" x="320" y="640" width="520" height="90" rx="8"/>
+  <text class="h" x="340" y="666">Domain layer</text>
+  <text class="s" x="340" y="688">Stock, Allocation: plain Python classes</text>
+  <text class="s" x="340" y="708">Business rules (max 25% per stock, 2 per sector) · StockStore interface</text>
+
+  <rect class="layer" x="320" y="760" width="520" height="80" rx="8"/>
+  <text class="h" x="340" y="786">Data layer</text>
+  <text class="s" x="340" y="807">TableStockStore: reads the tables, implements StockStore</text>
+  <text class="s" x="340" y="825">mappers.py: table row to domain</text>
+
+  <!-- Right column -->
+  <rect class="ext" x="920" y="350" width="200" height="80" rx="8"/>
+  <text class="b" x="1020" y="385" text-anchor="middle">Application Insights</text>
+  <text class="s" x="1020" y="405" text-anchor="middle">traces, tokens, errors</text>
+
+  <rect class="ext" x="920" y="500" width="200" height="90" rx="8"/>
+  <text class="b" x="1020" y="538" text-anchor="middle">AI model</text>
+  <text class="s" x="1020" y="558" text-anchor="middle">Foundry or OpenAI API</text>
+  <text class="l" x="868" y="535">3 · ask</text>
+
+  <rect class="ext" x="920" y="750" width="200" height="100" rx="8"/>
+  <text class="b" x="1020" y="778" text-anchor="middle">Table Storage</text>
+  <text class="s" x="1020" y="798" text-anchor="middle">stockdaily · stocknews</text>
+  <text class="s" x="1020" y="818" text-anchor="middle">filled every night by the</text>
+  <text class="s" x="1020" y="834" text-anchor="middle">.NET stock scoring</text>
+  <text class="l" x="866" y="790">5 · read</text>
+
+  <!-- Dev tools -->
+  <rect class="dev" x="40" y="460" width="200" height="250" rx="12"/>
+  <text class="h" x="56" y="486">Development only</text>
+  <rect class="card" x="56" y="500" width="168" height="90" rx="8"/>
+  <text class="b" x="140" y="532" text-anchor="middle">DeepEval</text>
+  <text class="s" x="140" y="553" text-anchor="middle">scores the answers,</text>
+  <text class="s" x="140" y="569" text-anchor="middle">C# against Python</text>
+  <rect class="card" x="56" y="604" width="168" height="90" rx="8"/>
+  <text class="b" x="140" y="636" text-anchor="middle">DSPy (later)</text>
+  <text class="s" x="140" y="657" text-anchor="middle">looks for better</text>
+  <text class="s" x="140" y="673" text-anchor="middle">prompts</text>
+
+  <!-- Notes -->
+  <path class="a" d="M240 178 H318"/>
+  <path class="a" d="M500 178 H538"/>
+  <path class="a" d="M760 178 H798"/>
+  <path class="a" d="M730 220 V348"/>
+  <path class="a" d="M690 350 V222"/>
+  <path class="a" d="M720 430 V498"/>
+  <path class="a" d="M620 532 H542"/>
+  <path class="a" d="M540 562 H618"/>
+  <path class="a" d="M440 590 V638"/>
+  <path class="a" d="M440 730 V758"/>
+  <path class="a d" d="M840 390 H918"/>
+  <path class="a" d="M820 545 H918" marker-start="url(#arrow)"/>
+  <path class="a" d="M840 800 H918"/>
+  <path class="a d" d="M240 585 H298"/>
+  <text class="s" x="40" y="896">• Steps 3 to 5 repeat until the AI has enough data to write the answer.</text>
+  <text class="s" x="40" y="918">• The AI never reads the tables itself. It only asks for a tool, and our code decides what runs.</text>
+  <text class="s" x="40" y="940">• The domain layer knows nothing about Pydantic, LangGraph, Azure or the AI, the same rule as in the Android app.</text>
+  <text class="s" x="40" y="962">• Python gets only the stock question: no user ID and no balances.</text>
+  <text class="s" x="40" y="984">• Solid arrows: live requests. Dashed arrows: monitoring and development tools.</text>
+
+  <!-- LangGraph loop -->
+  <path d="M40 1015 H1120" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="40" y="1050" font-size="19" font-weight="700" fill="#0f172a">Inside the agent layer: the LangGraph loop</text>
+  <text class="s" x="40" y="1072">agent/graph.py. This runs once for every StockQuestion.</text>
+
+  <rect class="card" x="220" y="1095" width="220" height="40" rx="20"/>
+  <text class="b" x="330" y="1120" text-anchor="middle">START: StockQuestion</text>
+
+  <rect class="layer" x="190" y="1170" width="280" height="76" rx="8"/>
+  <text class="h" x="330" y="1198" text-anchor="middle">model node</text>
+  <text class="s" x="330" y="1218" text-anchor="middle">sends prompt, messages and tool forms</text>
+  <text class="s" x="330" y="1235" text-anchor="middle">to the AI</text>
+
+  <path class="dev" d="M330 1280 L440 1328 L330 1376 L220 1328 Z"/>
+  <text class="b" x="330" y="1325" text-anchor="middle">Did the AI ask</text>
+  <text class="b" x="330" y="1342" text-anchor="middle">for a tool?</text>
+
+  <rect class="card" x="540" y="1302" width="180" height="52" rx="26"/>
+  <text class="b" x="630" y="1325" text-anchor="middle">END: StockAnswer</text>
+  <text class="s" x="630" y="1342" text-anchor="middle">text + tokens used</text>
+
+  <rect class="layer" x="190" y="1420" width="280" height="130" rx="8"/>
+  <text class="h" x="330" y="1446" text-anchor="middle">tools node</text>
+  <text class="s" x="206" y="1470">1. Pydantic checks the input</text>
+  <text class="s" x="206" y="1490">2. Valid: run domain + data, get the result</text>
+  <text class="s" x="206" y="1510">    Wrong: make an error message instead</text>
+  <text class="s" x="206" y="1534">Several tool calls run at the same time</text>
+
+  <path class="a" d="M330 1135 V1168"/>
+  <path class="a" d="M330 1246 V1278"/>
+  <path class="a" d="M440 1328 H538"/>
+  <path class="a" d="M330 1376 V1418"/>
+  <path class="a" d="M190 1485 H80 V1208 H188"/>
+  <text class="l" x="476" y="1318">No</text>
+  <text class="l" x="342" y="1402">Yes</text>
+  <text class="l" x="92" y="1334">result or error</text>
+  <text class="s" x="92" y="1351">goes back to the AI</text>
+
+  <rect class="net" x="770" y="1095" width="350" height="130" rx="8"/>
+  <text class="h" x="790" y="1121">State: what the loop remembers</text>
+  <text class="s" x="790" y="1146">messages: question, tool calls and results so far</text>
+  <text class="s" x="790" y="1167">rounds: how many times the AI was asked</text>
+  <text class="s" x="790" y="1188">usage: tokens used, for the cost</text>
+  <text class="s" x="790" y="1210">Every node reads it and adds to it.</text>
+
+  <rect class="card" x="770" y="1245" width="350" height="205" rx="8"/>
+  <text class="h" x="790" y="1271">Example: "How could €2000 be spread?"</text>
+  <text class="b" x="790" y="1298">Round 1</text>
+  <text class="s" x="790" y="1317">AI: run illustrate_allocation (2000, EUR, 5)</text>
+  <text class="s" x="790" y="1336">tools: input is valid, returns shares and costs</text>
+  <text class="b" x="790" y="1364">Round 2</text>
+  <text class="s" x="790" y="1383">AI: writes the answer from that result</text>
+  <text class="s" x="790" y="1402">no tool call, so the loop ends</text>
+  <text class="s" x="790" y="1432">Simple questions usually need about 2 rounds.</text>
+
+  <rect class="dev" x="770" y="1470" width="350" height="80" rx="8"/>
+  <text class="h" x="790" y="1496">Limit: 5 rounds, as in C# today</text>
+  <text class="s" x="790" y="1518">In round 5 the AI may not ask for tools anymore.</text>
+  <text class="s" x="790" y="1536">It must answer with what it has.</text>
+</svg>

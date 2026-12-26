@@ -1,0 +1,15 @@
+{
+    "IsEncrypted": false,
+    "Values": {
+        "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+        "FUNCTIONS_WORKER_RUNTIME": "python",
+        "StockStorage__ConnectionString": "UseDevelopmentStorage=true",
+        "StockStorage__DailyTableName": "stockdaily",
+        "StockStorage__NewsTableName": "stocknews",
+        "StockAgent__Model": "",
+        "Assistant__DefaultModel": "gpt-5.4-mini",
+        "Assistant__Provider": "",
+        "Assistant__Endpoint": "",
+        "Assistant__OpenAIApiKey": ""
+    }
+}

@@ -1,0 +1,10 @@
+.venv
+.pytest_cache
+__pycache__
+tests
+pytest.ini
+requirements-dev.txt
+README.md
+.gitignore
+local.settings.json
+local.settings.sample.json
