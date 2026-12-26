@@ -6,10 +6,16 @@
         "StockStorage__ConnectionString": "UseDevelopmentStorage=true",
         "StockStorage__DailyTableName": "stockdaily",
         "StockStorage__NewsTableName": "stocknews",
+        "BalanceStorage__ConnectionString": "UseDevelopmentStorage=true",
+        "BalanceStorage__TableName": "balances",
+        "Search__Endpoint": "",
+        "Search__IndexName": "balances",
         "StockAgent__Model": "",
+        "AccountsAgent__Model": "",
         "Assistant__DefaultModel": "gpt-5.4-mini",
         "Assistant__Provider": "",
         "Assistant__Endpoint": "",
-        "Assistant__OpenAIApiKey": ""
+        "Assistant__OpenAIApiKey": "",
+        "Assistant__EmbeddingDeployment": ""
     }
 }

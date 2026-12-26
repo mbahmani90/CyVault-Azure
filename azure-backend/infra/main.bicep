@@ -32,14 +32,18 @@ param googleProjectNumber string = ''
 @description('Where the assistant\'s models run. "openai" is a stopgap while Foundry can\'t be created; set ASSISTANT_PROVIDER per azd environment.')
 param assistantProvider string = 'foundry'
 
-@description('Creates the Python stock agent\'s Function App (src/CyVault.Agents). Debug environment only; set DEPLOY_PYTHON_AGENT per azd environment.')
+@description('Creates the Python agents\' Function App (src/CyVault.Agents). Debug environment only; set DEPLOY_PYTHON_AGENT per azd environment.')
 param deployPythonAgent bool = false
 
 @allowed(['csharp', 'python'])
 @description('Which stock agent the assistant asks. "python" needs deployPythonAgent; set STOCK_AGENT_RUNTIME per azd environment.')
 param stockAgentRuntime string = 'csharp'
 
-@description('Client ID of the Python agent\'s app registration, saved by infra/entra/Set-PythonAgentApp.ps1. Needed with deployPythonAgent.')
+@allowed(['csharp', 'python'])
+@description('Which accounts agent the assistant asks. "python" needs deployPythonAgent and lets the Python app read every user\'s balances. Debug environment only; set ACCOUNTS_AGENT_RUNTIME per azd environment.')
+param accountsAgentRuntime string = 'csharp'
+
+@description('Client ID of the Python app\'s registration, saved by infra/entra/Set-PythonAgentApp.ps1. Needed with deployPythonAgent.')
 param pythonAgentClientId string = ''
 
 var tags = { 'azd-env-name': environmentName }
@@ -66,6 +70,7 @@ module resources 'resources.bicep' = {
     assistantProvider: assistantProvider
     deployPythonAgent: deployPythonAgent
     stockAgentRuntime: stockAgentRuntime
+    accountsAgentRuntime: accountsAgentRuntime
     pythonAgentClientId: pythonAgentClientId
   }
 }

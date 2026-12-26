@@ -1,0 +1,9 @@
+{
+  "maxQuestionLength": 2000,
+  "request": { "question": "How much did I spend at the café?", "userId": "6f1d2c3b-4a59-4e87-9b0c-1d2e3f405162" },
+  "response": {
+    "answer": "You spent €12.50 at the café on 2026-12-01.",
+    "promptVersion": "accounts-v1",
+    "usage": { "model": "gpt-5.4-mini", "modelCalls": 3, "inputTokens": 4000, "cachedInputTokens": 1000, "outputTokens": 300 }
+  }
+}

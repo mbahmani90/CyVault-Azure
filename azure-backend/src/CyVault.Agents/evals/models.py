@@ -2,18 +2,27 @@
 
     EVAL_FOUNDRY_ENDPOINT [+ EVAL_CHAT_DEPLOYMENT]   Azure (Foundry), signed in with `az login`
     otherwise OPENAI_API_KEY [+ EVAL_CHAT_MODEL]     the OpenAI API
+
+The accounts agent's search also needs an embedding model, from the same place:
+EVAL_EMBEDDING_DEPLOYMENT on Azure, EVAL_EMBEDDING_MODEL at OpenAI.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from azure.identity.aio import DefaultAzureCredential, get_bearer_token_provider
+from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
-from langchain_openai import AzureChatOpenAI, ChatOpenAI
+from langchain_openai import AzureChatOpenAI, AzureOpenAIEmbeddings, ChatOpenAI, OpenAIEmbeddings
 
 from stock.agent.graph import PROMPT_VERSION
 
 DEFAULT_MODEL = "gpt-5.4-mini"
+DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
+"""The model the .NET app fills the search index with."""
+
+AZURE_API_VERSION = "2024-10-21"
+AZURE_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 # The .NET clients' values: the same time limit and number of tries on both sides.
 MAX_RETRIES = 3
@@ -46,11 +55,9 @@ def model_from_env(
         chat = AzureChatOpenAI(
             azure_endpoint=endpoint,
             azure_deployment=name,
-            api_version="2024-10-21",
+            api_version=AZURE_API_VERSION,
             api_key=None,  # else LangChain picks up OPENAI_API_KEY, which isn't for Azure
-            azure_ad_async_token_provider=get_bearer_token_provider(
-                DefaultAzureCredential(), "https://cognitiveservices.azure.com/.default"
-            ),
+            azure_ad_async_token_provider=get_bearer_token_provider(DefaultAzureCredential(), AZURE_SCOPE),
             timeout=FOUNDRY_TIMEOUT_SECONDS,
             max_retries=max_retries,
             use_responses_api=False,
@@ -71,10 +78,43 @@ def model_from_env(
     return None
 
 
-def is_known_prompt_version(version: str) -> bool:
-    """Whether EVAL_PROMPT_VERSION can be used here.
+def embeddings_from_env(env: Mapping[str, str]) -> Embeddings | None:
+    """The embedding model, at the same provider as the chat model; None when none is set up."""
 
-    Python has one stock prompt. A lead-* or accounts-* version is for another agent and changes
-    nothing here, as in C#.
+    def setting(name: str) -> str:
+        return env.get(name, "").strip()
+
+    # check_embedding_ctx_length=False sends the texts as they are. Otherwise LangChain first downloads
+    # a word list to count tokens.
+    if endpoint := setting("EVAL_FOUNDRY_ENDPOINT"):
+        name = setting("EVAL_EMBEDDING_DEPLOYMENT") or DEFAULT_EMBEDDING_MODEL
+        return AzureOpenAIEmbeddings(
+            azure_endpoint=endpoint,
+            azure_deployment=name,
+            model=name,
+            api_version=AZURE_API_VERSION,
+            api_key=None,  # as for the chat model
+            azure_ad_async_token_provider=get_bearer_token_provider(DefaultAzureCredential(), AZURE_SCOPE),
+            timeout=FOUNDRY_TIMEOUT_SECONDS,
+            max_retries=MAX_RETRIES,
+            check_embedding_ctx_length=False,
+        )
+    if key := setting("OPENAI_API_KEY"):
+        return OpenAIEmbeddings(
+            model=setting("EVAL_EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL,
+            api_key=key,
+            timeout=OPENAI_TIMEOUT_SECONDS,
+            max_retries=MAX_RETRIES,
+            check_embedding_ctx_length=False,
+        )
+    return None
+
+
+def is_known_prompt_version(version: str, released: str = PROMPT_VERSION) -> bool:
+    """Whether EVAL_PROMPT_VERSION can be used for the agent whose one prompt is `released`.
+
+    A version of another agent (lead-*, accounts-* or stock-*) changes nothing here, as in C#.
     """
-    return version in ("", PROMPT_VERSION) or version.startswith(("lead-", "accounts-"))
+    own_agent = released.split("-")[0]
+    others = tuple(f"{agent}-" for agent in ("lead", "accounts", "stock") if agent != own_agent)
+    return version in ("", released) or version.startswith(others)

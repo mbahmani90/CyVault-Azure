@@ -5,23 +5,20 @@ compact JSON with rounded numbers. A measure the data source didn't have is left
 The names, descriptions and results are the same as in the C# StockAgentTools (stock-v3).
 """
 
-import json
 import math
 import re
-from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from datetime import date, timedelta, timezone
 from typing import Any
 
 from pydantic import ValidationError
 
+from shared.tools import Clock, error_text, to_json, tool_definition, utc_now
 from stock.agent.tool_inputs import (
+    FIELD_HINTS,
     AllocationInput,
     StockInput,
     StockNewsInput,
-    ToolInput,
     TopStocksInput,
-    error_text,
 )
 from stock.domain import allocation
 from stock.domain.fx_rates import DOLLAR, FxRates
@@ -45,42 +42,29 @@ ALLOCATION_RULE = (
 )
 
 Result = dict[str, Any]
-Clock = Callable[[], datetime]
-
-
-def _definition(name: str, description: str, input_type: type[ToolInput]) -> Result:
-    """One tool in the format the OpenAI API expects."""
-    return {
-        "type": "function",
-        "function": {
-            "name": name,
-            "description": description,
-            "parameters": input_type.schema_for_model(),
-        },
-    }
 
 
 TOOL_DEFINITIONS: list[Result] = [
-    _definition(
+    tool_definition(
         "get_top_stocks",
         "The S&P 500 stocks with the highest total score on the latest scored day, best first, with the "
         "date, the five sub-scores (value, quality, growth, momentum, news; each 0-100), price and P/E. "
         "Optionally only one GICS sector.",
         TopStocksInput,
     ),
-    _definition(
+    tool_definition(
         "get_stock",
         "One stock's latest saved row: its date, name, sector, price, P/E, ROE, debt to equity, EPS and "
         "revenue growth, 13/26/52-week returns, market cap, news sentiment, the five sub-scores and the total.",
         StockInput,
     ),
-    _definition(
+    tool_definition(
         "get_stock_news",
         "One stock's saved headlines from the last days, newest first (at most 20), each labelled "
         "positive, neutral or negative for the company.",
         StockNewsInput,
     ),
-    _definition(
+    tool_definition(
         "illustrate_allocation",
         "An illustration, not a recommendation: the amount spread over CyVault's top-ranked stocks by a fixed "
         "rule, in whole shares (the top stocks by total score, at most 2 per sector, weighted by score, at most "
@@ -93,11 +77,6 @@ TOOL_DEFINITIONS: list[Result] = [
         AllocationInput,
     ),
 ]
-
-
-def utc_now() -> datetime:
-    """The real clock; the tests pass a fixed one instead."""
-    return datetime.now(timezone.utc)
 
 
 class StockTools:
@@ -126,7 +105,7 @@ class StockTools:
                 case _:
                     result = {"error": f"There's no tool called {name}."}
         except ValidationError as error:
-            result = {"error": error_text(error)}
+            result = {"error": error_text(error, FIELD_HINTS)}
         return to_json(result)
 
     async def _top_stocks(self, tool_input: TopStocksInput) -> Result:
@@ -353,18 +332,3 @@ def round_number(value: float | None, digits: int) -> float | None:
     # 0.49999999999999994 is the largest float below 0.5; C# adds it so 0.49999999999999994 stays 0.
     scaled = value * scale
     return math.trunc(scaled + math.copysign(0.49999999999999994, scaled)) / scale
-
-
-def to_json(value: Any) -> str:
-    """Compact JSON. Fields that are None are left out and whole numbers have no ".0", as in C#."""
-    return json.dumps(_clean(value), ensure_ascii=False, separators=(",", ":"))
-
-
-def _clean(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _clean(item) for key, item in value.items() if item is not None}
-    if isinstance(value, list):
-        return [_clean(item) for item in value]
-    if isinstance(value, (float, Decimal)):
-        return int(value) if value == int(value) else float(value)
-    return value

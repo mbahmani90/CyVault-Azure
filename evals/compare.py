@@ -1,9 +1,10 @@
-"""Compares two graded runs of the stock agent's evals: the C# agent and the Python one, or two prompts.
+"""Compares two graded runs of one agent's evals: the C# agent and the Python one, or two prompts.
 
     python evals/compare.py [evals/out/csharp] [evals/out/python] [--report evals/out/comparison.md]
+    python evals/compare.py --agent accounts              evals/out/csharp-accounts and python-accounts
     python evals/compare.py <folder> <folder> --prompts   the same agent with two different prompts
 
-Each folder needs, for stock-golden and stock-safety, the runner's {set}.results.jsonl and what
+Each folder needs, for both sets of the agent (such as stock-golden and stock-safety), the runner's {set}.results.jsonl and what
 evals/score.py wrote next to it. A folder with run-1, run-2 and so on (evals.run --repeat) counts as one
 side: every run of a case is a case. Prints a short Markdown report and saves it. Makes no model calls.
 
@@ -21,7 +22,9 @@ from pathlib import Path
 from typing import Any
 
 OUT = Path(__file__).parent / "out"
-SETS = ("stock-golden", "stock-safety")
+SETS = {"stock": ("stock-golden", "stock-safety"), "accounts": ("accounts-golden", "accounts-safety")}
+FOLDER_ENDINGS = {"stock": "", "accounts": "-accounts"}
+"""What the names of an agent's default folders and report end with."""
 AGENTS = ("C#", "Python")
 
 
@@ -45,18 +48,18 @@ Run = dict[str, dict[str, GradedCase]]
 
 # ---------------------------------------------------------------- reading
 
-def load_run(folder: Path) -> Run:
+def load_run(folder: Path, kinds: tuple[str, ...]) -> Run:
     """One side. With repeated runs, a case's id gets its run: "k01 (run 2)"."""
     repeats = sorted(folder.glob("run-*"))
     if not repeats:
-        return {kind: load_set(folder, kind) for kind in SETS}
+        return {kind: load_set(folder, kind) for kind in kinds}
     return {
         kind: {
             f"{id} ({run.name.replace('-', ' ')})": case
             for run in repeats
             for id, case in load_set(run, kind).items()
         }
-        for kind in SETS
+        for kind in kinds
     }
 
 
@@ -165,18 +168,20 @@ def _join(values: Any) -> str:
 
 # ---------------------------------------------------------------- report
 
-def report_markdown(first: Run, second: Run, unfair: list[str], names: tuple[str, str] = AGENTS) -> str:
+def report_markdown(
+    agent: str, first: Run, second: Run, unfair: list[str], names: tuple[str, str] = AGENTS
+) -> str:
     runs = (first, second)
-    everything = [{f"{kind}/{id}": case for kind in SETS for id, case in run[kind].items()} for run in runs]
+    everything = [{f"{kind}/{id}": case for kind in run for id, case in run[kind].items()} for run in runs]
 
-    lines = [f"# Stock agent evals: {names[0]} and {names[1]}", ""]
+    lines = [f"# {agent.capitalize()} agent evals: {names[0]} and {names[1]}", ""]
     if unfair:
         lines += ["> **WARNING: this comparison isn't fair.**"] + [f"> - {reason}" for reason in unfair] + [""]
 
     lines += [_row("", *names), "|---|---|---|"]
     lines.append(_row("Model", *(_join(_models(cases)) for cases in everything)))
     lines.append(_row("Prompt", *(_join(_prompts(cases)) for cases in everything)))
-    for kind in SETS:
+    for kind in first:
         lines.append(_row(f"{kind} passed", *(_passed(run[kind]) for run in runs)))
     lines.append(_row("All passed", *(_passed(cases) for cases in everything)))
     lines.append(_row("Average time per case", *(_average_time(cases) for cases in everything)))
@@ -226,14 +231,17 @@ def _verdicts(repeats: list[GradedCase]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("first", type=Path, nargs="?", default=OUT / "csharp", help="a graded folder (the C# run's)")
-    parser.add_argument("second", type=Path, nargs="?", default=OUT / "python", help="the other (the Python run's)")
+    parser.add_argument("first", type=Path, nargs="?", help="a graded folder (the C# run's)")
+    parser.add_argument("second", type=Path, nargs="?", help="the other (the Python run's)")
+    parser.add_argument("--agent", choices=list(SETS), default="stock", help="whose evals to compare")
     parser.add_argument("--prompts", action="store_true", help="the folders are the same agent with two prompts")
-    parser.add_argument("--report", type=Path, help="where to save it (evals/out/comparison.md or prompts.md)")
+    parser.add_argument("--report", type=Path, help="where to save it (evals/out/comparison.md, prompts.md, or with -accounts)")
     args = parser.parse_args(argv)
+    ending = FOLDER_ENDINGS[args.agent]
+    folders = (args.first or OUT / f"csharp{ending}", args.second or OUT / f"python{ending}")
 
     try:
-        first, second = load_run(args.first), load_run(args.second)
+        first, second = [load_run(folder, SETS[args.agent]) for folder in folders]
     except Incomplete as e:
         print(f"Can't compare. {e}", file=sys.stderr)
         return 2
@@ -245,10 +253,10 @@ def main(argv: list[str] | None = None) -> int:
         names = (_join(prompts[0]), _join(prompts[1]))
         if len(prompts[0]) != 1 or len(prompts[1]) != 1 or prompts[0] == prompts[1]:
             unfair.append(f"each side must have one prompt, and not the same one: {names[0]} and {names[1]}")
-    for kind in SETS:
+    for kind in first:
         unfair += differences(kind, first[kind], second[kind], names, comparing_prompts=args.prompts)
-    markdown = report_markdown(first, second, unfair, names)
-    report = args.report or OUT / ("prompts.md" if args.prompts else "comparison.md")
+    markdown = report_markdown(args.agent, first, second, unfair, names)
+    report = args.report or OUT / f"{'prompts' if args.prompts else 'comparison'}{ending}.md"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(markdown, encoding="utf-8")
     print(markdown)

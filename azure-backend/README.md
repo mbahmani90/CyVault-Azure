@@ -236,20 +236,22 @@ the environment's Key Vault. What runs, the tables, the score formula and the on
 
 ## Python stock agent (debug only)
 
-The stock agent also exists in Python, in [`src/CyVault.Agents`](src/CyVault.Agents/README.md), as a second
-Function App. Every environment has it off by default. Two values in the azd environment decide:
+The stock agent and the accounts agent also exist in Python, in [`src/CyVault.Agents`](src/CyVault.Agents/README.md),
+together in a second Function App. Every environment has them off by default. Three values in the azd environment decide:
 
 | Value | Default | Meaning |
 |---|---|---|
 | `DEPLOY_PYTHON_AGENT` | `false` | `true` creates the Python app and lets `azd deploy` deploy its code |
-| `STOCK_AGENT_RUNTIME` | `csharp` | Which agent answers: `csharp` or `python`. `python` needs the line above |
+| `STOCK_AGENT_RUNTIME` | `csharp` | Which stock agent answers: `csharp` or `python`. `python` needs the first line |
+| `ACCOUNTS_AGENT_RUNTIME` | `csharp` | The same for the accounts agent. `python` also lets the Python app read the balances: see [The accounts agent in Python](#the-accounts-agent-in-python) |
 
-So you can deploy the Python app while the C# agent still answers, then switch, and switch back, without
+The last two don't depend on each other. So you can deploy the Python app while the C# agents still answer, then switch, and switch back, without
 deleting anything. Use it in `debug` only, like the rest of the assistant.
 
 **What it may do.** The app has its own storage account for the Functions runtime, because the .NET app's
 holds that app's code and keys. Its Managed Identity can read the `stockdaily` and `stocknews` tables and use
-the model (on the OpenAI API: read that one secret). It can't reach anything about users.
+the model (on the OpenAI API: read that one secret). While `ACCOUNTS_AGENT_RUNTIME` has never been `python`, it
+can't reach anything about users. With `python` it can also read all users' balances, and nothing else about them.
 
 **Who may call it.** Only the .NET app. App Service Authentication checks the Entra token before our code
 runs: no valid token is a `401`, somebody else's is a `403`. The token is for the app registration
@@ -277,7 +279,7 @@ All commands below are for PowerShell 7 (`pwsh`), from `azure-backend/`.
    ./infra/entra/Set-PythonAgentApp.ps1 -EnvironmentName debug           # saves PYTHON_AGENT_CLIENT_ID
    ```
 
-3. Preview, create the resources, deploy the code. The C# agent keeps answering. The preview runs the
+3. Preview, create the resources, deploy the code. The C# agents keep answering. The preview runs the
    `preprovision` hook too, so it already applies `entra.json`:
 
    ```powershell
@@ -287,14 +289,16 @@ All commands below are for PowerShell 7 (`pwsh`), from `azure-backend/`.
    azd deploy -e debug          # both apps: the .NET app needs its code that can call Python
    ```
 
-4. Check that nobody else gets in. This must print `401`:
+4. Check that nobody else gets in. This must print `401` twice:
 
    ```powershell
    $url = azd env get-value PYTHON_AGENT_URL -e debug
-   (Invoke-WebRequest "$url/api/stock/ask" -Method Post -Body '{}' -ContentType application/json -SkipHttpErrorCheck).StatusCode
+   foreach ($path in 'stock', 'accounts') {
+     (Invoke-WebRequest "$url/api/$path/ask" -Method Post -Body '{}' -ContentType application/json -SkipHttpErrorCheck).StatusCode
+   }
    ```
 
-### Switch between C# and Python
+### Switch the stock agent between C# and Python
 
 ```powershell
 azd env set STOCK_AGENT_RUNTIME python -e debug   # or csharp, to go back
@@ -310,24 +314,127 @@ requests | where timestamp > ago(1h) | where cloud_RoleName startswith "func-cyv
 | project timestamp, cloud_RoleName, name, resultCode, duration, operation_Id
 ```
 
-When the assistant says stock answers aren't available, look at the Python app's `resultCode`:
+When the assistant says an answer isn't available, look at the Python app's `resultCode`:
 
 | Code | Meaning |
 |---|---|
 | no request | The .NET app got no token (its log says why), or App Service refused it: `401` wrong tenant or audience, `403` wrong identity |
 | `401` | Our own check refused it: `StockAgent__AllowedCallerId` isn't the .NET app's identity |
-| `502` | The model or the tables failed. Right after the first deploy, roles can need some minutes to work |
-| `503` | No model or key. If the secret was added later, restart the app: `az functionapp restart` |
+| `502` | The model, the tables or the search failed. Right after a role is added, it can need some minutes to work |
+| `503` | No model or key; for the accounts agent also no search or embedding settings. If the secret was added later, restart the app: `az functionapp restart` |
+
+### The accounts agent in Python
+
+It answers questions about the signed-in user's own balances, so the Python app then needs to read private data.
+Use it in `debug` only. `ACCOUNTS_AGENT_RUNTIME=python` adds this, and nothing more:
+
+| Where | What |
+|---|---|
+| .NET app settings | `AccountsAgent__Runtime`, `AccountsAgent__Url`, `AccountsAgent__Audience` |
+| Python app settings | `BalanceStorage__TableServiceUri`, `BalanceStorage__TableName`, `Search__Endpoint`, `Search__IndexName`, `Assistant__EmbeddingDeployment`, with the .NET app's values |
+| Python app role | *Storage Table Data Reader* on the `balances` table only |
+| Python app role | *Search Index Data Reader* on the search service |
+
+It can't write anything, and it can't read the photos, cards, phones, transfers or keys. Azure can't limit a role to one
+user's rows, so the code does: the .NET app sends the `oid` from the user's token, and every read uses it
+([the rules](src/CyVault.Agents/README.md#private-data-the-rules-of-the-accounts-agent)).
+
+The search role is on the whole service because Bicep can't check a role on one index (an index isn't an ARM
+resource). `balances` is the only index there. Before adding another one, limit the role to `balances`.
+
+The agent uses the assistant's default model. `AccountsAgent__Model` could choose another, but Bicep doesn't set it.
+
+**Turn the Python accounts agent on.** Deploy the code first, while C# still answers, then switch:
+
+1. [Check the tenant](#check-the-tenant-before-every-deploy) first:
+
+   ```powershell
+   azd env get-values -e debug | Select-String 'ENTRA_|AZURE_TENANT_ID|AZURE_SUBSCRIPTION_ID|ASSISTANT_PROVIDER|_AGENT'
+   ```
+
+   `DEPLOY_PYTHON_AGENT` must be `true`; if it isn't, do all of [Turn it on](#turn-it-on).
+   `ACCOUNTS_AGENT_RUNTIME` must be missing or `csharp`.
+
+2. Deploy the code of both apps. An older .NET app ignores the switch and keeps using C#:
+
+   ```powershell
+   azd deploy -e debug
+   ```
+
+   Ask the assistant about a balance: C# must still answer. Then do step 4 of [Turn it on](#turn-it-on): `401` twice.
+
+3. Switch. The preview must not delete anything:
+
+   ```powershell
+   azd env set ACCOUNTS_AGENT_RUNTIME python -e debug
+   azd provision --preview -e debug
+   azd provision -e debug
+   ```
+
+4. Ask about a balance again, with the query above to see that `func-cyvault-agents-...` answered. New roles can take
+   about 10 minutes to work; until then the assistant says the answer isn't available (`502`).
+
+**Turn the Python accounts agent off.** Two steps, because Bicep only adds: it takes the settings away, but **the two
+roles stay in Azure until you delete them**.
+
+1. Check the tenant as above, then let C# answer again:
+
+   ```powershell
+   azd env set ACCOUNTS_AGENT_RUNTIME csharp -e debug
+   azd provision --preview -e debug
+   azd provision -e debug
+   ```
+
+2. Find the two roles. This only reads. It looks for the Python app's identity, these two roles and these two exact
+   places, and stops when a value is missing or isn't debug's:
+
+   ```powershell
+   $sub = azd env get-value AZURE_SUBSCRIPTION_ID -e debug
+   $group = azd env get-value AZURE_RESOURCE_GROUP -e debug
+   $app = azd env get-value PYTHON_AGENT_APP_NAME -e debug   # func-cyvault-agents-...
+   $id = az functionapp identity show --subscription $sub -g $group -n $app --query principalId -o tsv
+   $found = @()
+   if ($group -ne 'rg-cyvault-debug' -or $app -notlike 'func-cyvault-agents-?*' -or $id -notmatch '^[0-9a-f-]{36}$') {
+     throw 'Stop: these are not the values of the debug Python app.'
+   }
+   $providers = "/subscriptions/$sub/resourceGroups/$group/providers"
+   $token = $app.Replace('func-cyvault-agents-', '')
+   $places = @{
+     'Storage Table Data Reader' = "$providers/Microsoft.Storage/storageAccounts/stcyvav$token/tableServices/default/tables/balances"
+     'Search Index Data Reader'  = "$providers/Microsoft.Search/searchServices/srch-cyvault-$token"
+   }
+   $found = @(foreach ($role in $places.Keys) {
+     az role assignment list --subscription $sub --assignee-object-id $id --role $role --scope $places[$role] -o json |
+       ConvertFrom-Json | Where-Object { $_.principalId -eq $id -and $_.scope -eq $places[$role] }
+   })
+   $found | Format-List roleDefinitionName, principalId, scope
+   ```
+
+   It must show two roles: one ends in `/tables/balances`, the other in `/searchServices/srch-cyvault-...`.
+
+3. Delete those two by their own ids, in the same window:
+
+   ```powershell
+   foreach ($assignment in $found) { az role assignment delete --subscription $sub --ids $assignment.id }
+   ```
+
+   Run step 2 again: now it must show nothing. It can take some minutes until Azure refuses the app everywhere.
+
+Don't use `az role assignment delete` without `--ids` here: it deletes everything that matches, and with an empty
+variable that can be far too much.
 
 ### Turn it off
 
-Switching to `csharp` is enough: an idle app costs almost nothing. To delete it, switch to `csharp` first, then:
+Switching to `csharp` is enough for the stock agent: an idle app costs almost nothing. For the accounts agent, also
+delete its two roles, as above. To delete the whole app, first switch **both** to `csharp` and provision, then:
 
 ```powershell
 azd env set DEPLOY_PYTHON_AGENT false -e debug   # Bicep stops creating it, but doesn't delete it
 $group = azd env get-value AZURE_RESOURCE_GROUP -e debug
 $app = azd env get-value PYTHON_AGENT_APP_NAME -e debug   # func-cyvault-agents-...
 $id = az functionapp identity show -g $group -n $app --query principalId -o tsv
+# With an empty $id the next line would list, and delete, everybody's roles.
+if ($app -notlike 'func-cyvault-agents-?*' -or $id -notmatch '^[0-9a-f-]{36}$') { throw 'Stop: Python app not found.' }
 az role assignment list --assignee $id --all --query "[].id" -o tsv | ForEach-Object { az role assignment delete --ids $_ }
 az functionapp delete -g $group -n $app
 az appservice plan delete -g $group -n $app.Replace('func-', 'plan-')
@@ -340,7 +447,7 @@ azd env set PYTHON_AGENT_CLIENT_ID '' -e debug
 
 Idle, close to nothing: some cents a month at most for the small storage account. An answer of 10 seconds
 uses 20 GB-seconds; the first 100,000 a month are free for the whole subscription (about 5,000 answers, shared
-with the .NET app), then it's about $0.0005 each. The model's tokens cost the same as with the C# agent. There
+with the .NET app), then it's about $0.0005 each. The model's tokens cost the same as with the C# agents. There
 are no always-ready instances, so the first question after a quiet time is slower, and there are at most 5 instances.
 
 ## Push notifications

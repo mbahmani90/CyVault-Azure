@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-STOCK = Path(__file__).parent.parent / "stock"
+APP = Path(__file__).parent.parent
+AGENTS = ("stock", "accounts")
 
 
 def imports_of(file: Path) -> set[str]:
@@ -22,19 +23,34 @@ def imports_of(file: Path) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize("file", list((STOCK / "domain").glob("*.py")), ids=lambda file: file.name)
-def test_domain_is_plain_python(file: Path) -> None:
-    for name in imports_of(file):
-        is_standard_library = name.split(".")[0] in sys.stdlib_module_names
-        assert is_standard_library or name.startswith("stock.domain"), f"{file.name} imports {name}"
+def files_of(package: str) -> list[Path]:
+    files = list((APP / package).rglob("*.py"))
+    assert files
+    return files
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_domain_is_plain_python(agent: str) -> None:
+    for file in files_of(f"{agent}/domain"):
+        for name in imports_of(file):
+            is_standard_library = name.split(".")[0] in sys.stdlib_module_names
+            assert is_standard_library or name.startswith(f"{agent}.domain"), f"{file} imports {name}"
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize(
+    ("layer", "forbidden"), [("data", ("api", "agent")), ("agent", ("api", "data")), ("api", ("",))]
+)
+def test_layers_only_know_the_domain(agent: str, layer: str, forbidden: tuple[str, ...]) -> None:
+    packages = tuple(f"{agent}.{name}" for name in forbidden)
+    for file in files_of(f"{agent}/{layer}"):
+        assert not [name for name in imports_of(file) if name.startswith(packages)], file
 
 
 @pytest.mark.parametrize(
-    ("layer", "forbidden"),
-    [("data", ("stock.api", "stock.agent")), ("agent", ("stock.api", "stock.data")), ("api", ("stock.",))],
+    ("package", "others"),
+    [("stock", ("accounts",)), ("accounts", ("stock",)), ("shared", ("stock", "accounts"))],
 )
-def test_layers_only_know_the_domain(layer: str, forbidden: tuple[str, ...]) -> None:
-    files = list((STOCK / layer).glob("*.py"))
-    assert files
-    for file in files:
-        assert not [name for name in imports_of(file) if name.startswith(forbidden)], file.name
+def test_the_agents_dont_know_each_other(package: str, others: tuple[str, ...]) -> None:
+    for file in files_of(package):
+        assert not {name.split(".")[0] for name in imports_of(file)} & set(others), file

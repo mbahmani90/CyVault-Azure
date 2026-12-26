@@ -9,6 +9,7 @@ import pytest
 from langchain_openai import AzureChatOpenAI, ChatOpenAI
 
 import function_app
+from endpoints import ENDPOINTS
 from fakes import FakeChatModel, FakeStockStore, fixed_clock, make_day, reply
 from stock.agent.graph import StockAgent
 from stock.agent.tools import StockTools
@@ -23,8 +24,7 @@ MODEL_SETTINGS = (
 DOTNET_APP_ID = "0d3c1f5e-8a55-4b0e-9d0a-2f6f3f1f7a10"
 CALLER_HEADER = "X-MS-CLIENT-PRINCIPAL-ID"
 
-# The endpoint as Azure Functions finds it.
-[ENDPOINT] = function_app.app.get_functions()
+ENDPOINT = ENDPOINTS["ask_stock"]
 
 
 @pytest.fixture(autouse=True)

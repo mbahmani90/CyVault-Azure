@@ -260,8 +260,8 @@ The same flow runs in two places, on every pull request and push to `main`:
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) in GitHub Actions and
 [`azure-pipelines.yml`](azure-pipelines.yml) in Azure Pipelines. Changes that only touch the backends,
 `docs/` or Markdown skip it. In GitHub Actions the backend has its own jobs in the same run, described in
-[`azure-backend/README.md`](azure-backend/README.md); there, **Python agent tests** covers the Python stock
-agent and the scripts in `evals/`.
+[`azure-backend/README.md`](azure-backend/README.md); there, **Python agent tests** covers the Python
+agents and the scripts in `evals/`.
 
 ![CI flow: Build, then Unit tests, Android Lint, Code style and SonarQube into CI result, and E2E tests into E2E result](docs/ci-flow.svg)
 

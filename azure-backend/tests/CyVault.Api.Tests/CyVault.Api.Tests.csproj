@@ -33,9 +33,11 @@
     <!-- Each agent's released prompt fingerprints (PromptFingerprints), next to its prompts.json. -->
     <None Include="..\..\src\CyVault.Api\Assistant\Prompts\**\fingerprints.json"
           Link="Prompts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- The JSON between the .NET app and the Python stock agent; the Python tests use the same file. -->
+    <!-- The JSON between the .NET app and the Python agents; the Python tests use the same files. -->
     <None Include="..\..\src\CyVault.Agents\tests\stock_ask_contract.json"
           Link="stock_ask_contract.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\CyVault.Agents\tests\accounts_ask_contract.json"
+          Link="accounts_ask_contract.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

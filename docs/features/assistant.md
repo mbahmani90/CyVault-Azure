@@ -54,8 +54,10 @@ with `Retry-After` over a minute: "Try again tomorrow"), `BudgetExceeded` ("It r
 duplicate is a plain `Failed`. Nothing is retried automatically. The usage row, feedback and cost are those of the chosen model.
 The request timeout is 120 s because one answer may take several model calls.
 The API is unchanged by the multi-agent backend: the backend now routes each question to sub-agents (accounts, stock) and returns one combined answer.
-The stock agent is C# by default; a backend setting (`StockAgent__Runtime`) can switch it to the Python one in
-`azure-backend/src/CyVault.Agents`, off by default and for the debug environment only. The app can't tell the difference.
+Both sub-agents are C# by default. Each also exists in Python in `azure-backend/src/CyVault.Agents`, with its own backend
+setting to switch to it: `StockAgent__Runtime` and `AccountsAgent__Runtime`, off by default and for the debug environment
+only. The Python accounts agent can only read balances, and gets the user's id from the .NET API, which takes it from the
+token. The app can't tell the difference.
 
 ## Rules worth knowing
 

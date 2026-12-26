@@ -13,7 +13,7 @@ services:
     project: ./src/CyVault.Api
     language: dotnet
     host: function
-  # The Python stock agent, only where `azd env set DEPLOY_PYTHON_AGENT true` was run (debug). Other
+  # The Python agents, only where `azd env set DEPLOY_PYTHON_AGENT true` was run (debug). Other
   # environments skip it.
   agents:
     project: ./src/CyVault.Agents
