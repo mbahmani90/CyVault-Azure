@@ -32,6 +32,16 @@ param googleProjectNumber string = ''
 @description('Where the assistant\'s models run. "openai" is a stopgap while Foundry can\'t be created; set ASSISTANT_PROVIDER per azd environment.')
 param assistantProvider string = 'foundry'
 
+@description('Creates the Python stock agent\'s Function App (src/CyVault.Agents). Debug environment only; set DEPLOY_PYTHON_AGENT per azd environment.')
+param deployPythonAgent bool = false
+
+@allowed(['csharp', 'python'])
+@description('Which stock agent the assistant asks. "python" needs deployPythonAgent; set STOCK_AGENT_RUNTIME per azd environment.')
+param stockAgentRuntime string = 'csharp'
+
+@description('Client ID of the Python agent\'s app registration, saved by infra/entra/Set-PythonAgentApp.ps1. Needed with deployPythonAgent.')
+param pythonAgentClientId string = ''
+
 var tags = { 'azd-env-name': environmentName }
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -54,6 +64,9 @@ module resources 'resources.bicep' = {
     googleProjectId: googleProjectId
     googleProjectNumber: googleProjectNumber
     assistantProvider: assistantProvider
+    deployPythonAgent: deployPythonAgent
+    stockAgentRuntime: stockAgentRuntime
+    pythonAgentClientId: pythonAgentClientId
   }
 }
 
@@ -71,4 +84,6 @@ output KEY_VAULT_NAME string = resources.outputs.keyVaultName
 output OPENAI_KEY_SECRET_NAME string = resources.outputs.openAIKeySecretName
 output FINNHUB_KEY_SECRET_NAME string = resources.outputs.finnhubKeySecretName
 output FEEDBACK_INTAKE_SALT_SECRET_NAME string = resources.outputs.feedbackIntakeSaltSecretName
+output PYTHON_AGENT_APP_NAME string = resources.outputs.pythonAgentAppName
+output PYTHON_AGENT_URL string = resources.outputs.pythonAgentUrl
 output AZURE_TENANT_ID string = tenant().tenantId

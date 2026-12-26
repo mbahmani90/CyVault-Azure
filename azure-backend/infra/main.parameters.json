@@ -10,6 +10,9 @@
     "entraApiClientId": { "value": "${ENTRA_API_CLIENT_ID}" },
     "googleProjectId": { "value": "${GOOGLE_PROJECT_ID=cyvault-512912}" },
     "googleProjectNumber": { "value": "${GOOGLE_PROJECT_NUMBER=949572795462}" },
-    "assistantProvider": { "value": "${ASSISTANT_PROVIDER=foundry}" }
+    "assistantProvider": { "value": "${ASSISTANT_PROVIDER=foundry}" },
+    "deployPythonAgent": { "value": "${DEPLOY_PYTHON_AGENT=false}" },
+    "stockAgentRuntime": { "value": "${STOCK_AGENT_RUNTIME=csharp}" },
+    "pythonAgentClientId": { "value": "${PYTHON_AGENT_CLIENT_ID}" }
   }
 }

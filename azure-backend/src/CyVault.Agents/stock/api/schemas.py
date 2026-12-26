@@ -42,7 +42,7 @@ class StockAnswer(ApiModel):
 
 
 class ErrorResponse(ApiModel):
-    """The response body of a 400, 502 or 503: a code for programs and a message for people."""
+    """The response body of a 400, 401, 502 or 503: a code for programs and a message for people."""
 
     error: str
     message: str

@@ -12,6 +12,11 @@ param googleProjectId string
 param googleProjectNumber string
 @description('Where the assistant\'s models run: "foundry" (Azure AI Foundry, Entra ID only) or "openai" (the OpenAI API, with a key in Key Vault).')
 param assistantProvider string
+@description('Creates the Python stock agent\'s Function App (python-agent.bicep).')
+param deployPythonAgent bool
+@description('Which stock agent the assistant asks: "csharp" (in this app) or "python" (the Python app).')
+param stockAgentRuntime string
+param pythonAgentClientId string
 
 var token = toLower(uniqueString(subscription().id, resourceGroup().id, environmentName))
 var avatarContainerName = 'avatars'
@@ -154,6 +159,21 @@ var finnhubKeySecretName = 'finnhub-api-key'
 // The salt that hashes oid + answerId into the eval candidates' ids, so they can't be traced back to
 // users. Set once by the developer, like the Finnhub key; until then the intake logs and does nothing.
 var feedbackIntakeSaltSecretName = 'feedback-intake-salt'
+// The model settings both Function Apps get, so the C# and the Python stock agent use the same provider
+// and default model. On Foundry an app calls the models with its Managed Identity; on the OpenAI API
+// with the key in Key Vault, which the Functions host reads with that identity.
+var assistantSettings = {
+  Assistant__Provider: assistantProvider
+  Assistant__Endpoint: useFoundry ? 'https://${foundryName}.openai.azure.com/' : ''
+  Assistant__OpenAIApiKey: useFoundry ? '' : '@Microsoft.KeyVault(VaultName=${keyVault.name};SecretName=${openAIKeySecretName})'
+  Assistant__DefaultModel: assistantDefault.id
+}
+// Where the team lead finds the Python stock agent. None by default: the C# agent answers.
+var stockAgentSettings = stockAgentRuntime != 'python' ? {} : {
+  StockAgent__Runtime: 'python'
+  StockAgent__Url: deployPythonAgent ? pythonAgent!.outputs.url : fail('STOCK_AGENT_RUNTIME=python needs DEPLOY_PYTHON_AGENT=true.')
+  StockAgent__Audience: pythonAgent!.outputs.audience
+}
 
 // Built-in role definition IDs
 var roles = {
@@ -586,16 +606,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Push__ServiceAccount: empty(googleProjectId) ? '' : 'fcm-sender@${googleProjectId}.iam.gserviceaccount.com'
       // Entra only allows identifier URIs that contain the tenant ID (or a verified domain).
       Push__Audience: 'api://${tenant().tenantId}/cyvault-fcm'
-      // Where the assistant's models are. On Foundry the Function calls them with its Managed
-      // Identity (foundryOpenAIUser below); on the OpenAI API with the key in Key Vault, which the
-      // Functions host reads with the same identity (keyVaultSecretsUser below).
-      Assistant__Provider: assistantProvider
-      Assistant__Endpoint: useFoundry ? 'https://${foundryName}.openai.azure.com/' : ''
-      Assistant__OpenAIApiKey: useFoundry ? '' : '@Microsoft.KeyVault(VaultName=${keyVault.name};SecretName=${openAIKeySecretName})'
-      // The chat models the user may pick (assistantModelSettings, merged below) and the default.
+      // The assistant's provider, endpoint, key and default model are in assistantSettings, and the
+      // chat models the user may pick in assistantModelSettings; both are merged below.
       // Assistant__Deployment and Assistant__Pricing__* are the default model's, for older code and
       // as the fallback price.
-      Assistant__DefaultModel: assistantDefault.id
       Assistant__Deployment: assistantDefault.id
       Assistant__EmbeddingDeployment: embeddingModelName
       Assistant__Pricing__Currency: 'USD'
@@ -608,12 +622,33 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Assistant__Limits__TokensPerDay: string(assistantLimitsTokensPerDay)
       Search__Endpoint: 'https://${search.name}.search.windows.net'
       Search__IndexName: balanceIndexName
-    }, assistantModelSettings)
+    }, assistantSettings, assistantModelSettings, stockAgentSettings)
     dependsOn: [
       runtimeBlobOwner
       runtimeQueueContributor
       runtimeTableContributor
     ]
+  }
+}
+
+// ---------- Python stock agent (optional) ----------
+
+module pythonAgent 'python-agent.bicep' = if (deployPythonAgent) {
+  name: 'python-agent'
+  params: {
+    location: location
+    tags: tags
+    token: token
+    clientId: !empty(pythonAgentClientId) ? pythonAgentClientId : fail('PYTHON_AGENT_CLIENT_ID is empty: run infra/entra/Set-PythonAgentApp.ps1 first.')
+    allowedCallerId: functionApp.identity.principalId
+    appInsightsName: appInsights.name
+    stockStorageName: avatarStorage.name
+    stockDailyTableName: avatarStorage::tableService::stockDaily.name
+    stockNewsTableName: avatarStorage::tableService::stockNews.name
+    assistantSettings: assistantSettings
+    foundryName: useFoundry ? foundry.name : ''
+    keyVaultName: keyVault.name
+    openAIKeySecretName: useFoundry ? '' : openAIKeySecretName
   }
 }
 
@@ -1072,6 +1107,9 @@ resource developerSearchIndexDataContributor 'Microsoft.Authorization/roleAssign
 
 // For the federated credential that lets the Function call Graph as the CyVault API app.
 output functionPrincipalId string = functionApp.identity.principalId
+
+output pythonAgentAppName string = deployPythonAgent ? pythonAgent!.outputs.appName : ''
+output pythonAgentUrl string = deployPythonAgent ? pythonAgent!.outputs.url : ''
 
 output functionAppName string = functionApp.name
 output apiBaseUrl string = 'https://${functionApp.properties.defaultHostName}/api'

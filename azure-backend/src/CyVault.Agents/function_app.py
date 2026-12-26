@@ -26,12 +26,18 @@ logging.getLogger("azure.core.pipeline.policies.http_logging_policy").setLevel(l
 
 MODEL_TIMEOUT_SECONDS = 30
 
-app = func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
+# ANONYMOUS means no function key. In Azure, App Service Authentication lets in only the .NET app's
+# Managed Identity (infra/python-agent.bicep), and is_allowed_caller checks that it did.
+app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 
 
 @app.route(route="stock/ask", methods=["POST"])
 async def ask_stock(req: func.HttpRequest) -> func.HttpResponse:
     """Answers one question about stocks. The question and the answer are never logged."""
+    if not is_allowed_caller(req):
+        logger.error("Refused a request without the .NET app's identity: is App Service Authentication on?")
+        return _json(401, ErrorResponse(error="unauthorized", message="Only the CyVault API may call this."))
+
     try:
         body = StockQuestion.model_validate_json(req.get_body())
     except ValidationError:
@@ -57,6 +63,21 @@ async def ask_stock(req: func.HttpRequest) -> func.HttpResponse:
         output_tokens=reply.usage.output_tokens,
     )
     return _json(200, StockAnswer(answer=reply.answer, prompt_version=reply.prompt_version, usage=usage))
+
+
+def is_allowed_caller(req: func.HttpRequest) -> bool:
+    """True when App Service Authentication says the .NET app is calling, and always on your own computer.
+
+    App Service checks the token and puts the caller's id in this header; it removes one that a caller
+    sends. This is a safety net for when that sign-in is off or lets in too many. It isn't a sign-in of
+    its own: with the sign-in off, someone who knows the .NET app's id could send the header themselves.
+    """
+    # Core Tools (`func start`) sets this. It's never Development in Azure, so there the check always runs.
+    if _setting("AZURE_FUNCTIONS_ENVIRONMENT") == "Development":
+        return True
+    allowed = _setting("StockAgent__AllowedCallerId").lower()
+    caller = req.headers.get("X-MS-CLIENT-PRINCIPAL-ID", "").strip().lower()
+    return bool(allowed) and caller == allowed
 
 
 def _json(status: int, body: BaseModel) -> func.HttpResponse:

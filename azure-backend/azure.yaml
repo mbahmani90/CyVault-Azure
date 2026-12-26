@@ -1,5 +1,8 @@
 # Azure Developer CLI project: `azd up` creates the resources in infra/ and deploys the API.
 name: cyvault-backend
+requiredVersions:
+  # Older versions handle a service's `condition` badly or not at all.
+  azd: ">= 1.33.0"
 metadata:
   template: cyvault-backend
 infra:
@@ -10,6 +13,15 @@ services:
     project: ./src/CyVault.Api
     language: dotnet
     host: function
+  # The Python stock agent, only where `azd env set DEPLOY_PYTHON_AGENT true` was run (debug). Other
+  # environments skip it.
+  agents:
+    project: ./src/CyVault.Agents
+    language: python
+    host: function
+    condition: ${DEPLOY_PYTHON_AGENT}
+    # Azure installs requirements.txt, for Linux; nothing is installed into the package here.
+    remoteBuild: true
 hooks:
   # Creates or updates this environment's Entra app registrations, consent and user flow
   # (infra/entra/entra.json) and saves their IDs for Bicep. Needs `az login` to the tenant.
