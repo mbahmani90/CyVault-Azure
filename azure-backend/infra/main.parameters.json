@@ -13,6 +13,7 @@
     "assistantProvider": { "value": "${ASSISTANT_PROVIDER=foundry}" },
     "deployPythonAgent": { "value": "${DEPLOY_PYTHON_AGENT=false}" },
     "stockAgentRuntime": { "value": "${STOCK_AGENT_RUNTIME=csharp}" },
+    "accountsAgentRuntime": { "value": "${ACCOUNTS_AGENT_RUNTIME=csharp}" },
     "pythonAgentClientId": { "value": "${PYTHON_AGENT_CLIENT_ID}" }
   }
 }

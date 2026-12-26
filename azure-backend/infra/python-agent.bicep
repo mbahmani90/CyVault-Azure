@@ -1,6 +1,8 @@
-// The stock agent in Python (src/CyVault.Agents): its own Flex Consumption Function App, created only
-// when DEPLOY_PYTHON_AGENT is true. Only the .NET app may call it, and its identity can only read the
-// two stock tables and use the model: nothing about users.
+// The Python agents (src/CyVault.Agents): their own Flex Consumption Function App, created only when
+// DEPLOY_PYTHON_AGENT is true. Only the .NET app may call it. Its identity can read the two stock
+// tables and use the model. Only with ACCOUNTS_AGENT_RUNTIME=python can it also read users' data: the
+// balances table and the search service, never write. Going back to csharp doesn't remove those two
+// roles from Azure: see "Turn the Python accounts agent off" in the backend's README.
 
 param location string
 param tags object
@@ -15,6 +17,14 @@ param appInsightsName string
 param stockStorageName string
 param stockDailyTableName string
 param stockNewsTableName string
+
+@description('True when this app is the accounts agent: it then gets balanceSettings and may read the balances.')
+param answersAccounts bool
+@description('The .NET app\'s settings for the balances table, the search index and the embedding model; empty when answersAccounts is false.')
+param balanceSettings object
+@description('The balances table, in the same storage account as the stock tables.')
+param balanceTableName string
+param searchName string
 
 @description('The .NET app\'s model settings, so both agents use the same provider and default model.')
 param assistantSettings object
@@ -31,6 +41,7 @@ var roles = {
   storageBlobDataOwner: 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
   storageTableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
   storageTableDataReader: '76199698-9eea-4c19-bc75-cec21354c6b6'
+  searchIndexDataReader: '1407120a-92aa-4202-b7e9-c0e197c71c8f'
   keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
   cognitiveServicesOpenAIUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
 }
@@ -54,7 +65,15 @@ resource stockStorage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = 
     resource stockNews 'tables' existing = {
       name: stockNewsTableName
     }
+
+    resource balances 'tables' existing = {
+      name: balanceTableName
+    }
   }
+}
+
+resource search 'Microsoft.Search/searchServices@2025-05-01' existing = {
+  name: searchName
 }
 
 resource foundry 'Microsoft.CognitiveServices/accounts@2025-06-01' existing = if (!empty(foundryName)) {
@@ -155,20 +174,23 @@ resource pythonApp 'Microsoft.Web/sites@2024-04-01' = {
 
   resource settings 'config' = {
     name: 'appsettings'
-    properties: union(assistantSettings, {
+    properties: union(assistantSettings, balanceSettings, {
       // Identity-based connection to the runtime storage: no connection string or key.
       AzureWebJobsStorage__accountName: runtimeStorage.name
       APPLICATIONINSIGHTS_CONNECTION_STRING: appInsights.properties.ConnectionString
       StockStorage__TableServiceUri: stockStorage.properties.primaryEndpoints.table
       StockStorage__DailyTableName: stockDailyTableName
       StockStorage__NewsTableName: stockNewsTableName
-      // The code checks the caller too, after the sign-in below (function_app.py).
+      // The code checks the caller too, after the sign-in below (function_app.py). Always set: despite
+      // its name it guards both endpoints, stock and accounts.
       StockAgent__AllowedCallerId: allowedCallerId
     })
     dependsOn: [
       runtimeBlobOwner
       runtimeTableContributor
       openAIKeyReader
+      balancesReader
+      searchReader
     ]
   }
 
@@ -240,7 +262,7 @@ resource runtimeTableContributor 'Microsoft.Authorization/roleAssignments@2022-0
   }
 }
 
-// The agent may read the two stock tables, nothing else in the account.
+// The app may read the two stock tables. Without the roles below, nothing else in the account.
 resource stockDailyReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(stockStorage::tableService::stockDaily.id, pythonApp.id, roles.storageTableDataReader)
   scope: stockStorage::tableService::stockDaily
@@ -261,7 +283,34 @@ resource stockNewsReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
   }
 }
 
-// On Foundry: the agent may call the models.
+// Only when this app is the accounts agent: it may read the balances table. That's one table, not the
+// account, which also has the cards, phones and transfers. A role can't be limited to one user's rows,
+// so the code does that.
+resource balancesReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (answersAccounts) {
+  name: guid(stockStorage::tableService::balances.id, pythonApp.id, roles.storageTableDataReader)
+  scope: stockStorage::tableService::balances
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataReader)
+    principalId: pythonApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// The same for searching the balances. The role is on the whole service, not on the balances index:
+// Azure accepts an index as scope, but an index isn't an ARM resource type, so Bicep can't check it.
+// Today it gives no more access, because balances is the only index. Before adding another one here,
+// limit this role to the balances index.
+resource searchReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (answersAccounts) {
+  name: guid(search.id, pythonApp.id, roles.searchIndexDataReader)
+  scope: search
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchIndexDataReader)
+    principalId: pythonApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// On Foundry: the app may call the models.
 resource foundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(foundryName)) {
   name: guid(foundry.id, pythonApp.id, roles.cognitiveServicesOpenAIUser)
   scope: foundry
@@ -272,7 +321,7 @@ resource foundryOpenAIUser 'Microsoft.Authorization/roleAssignments@2022-04-01' 
   }
 }
 
-// On the OpenAI API: the agent may read the OpenAI key only, not the vault's other secrets.
+// On the OpenAI API: the app may read the OpenAI key only, not the vault's other secrets.
 resource openAIKeyReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(openAIKeySecretName)) {
   name: guid(keyVault::openAIKey.id, pythonApp.id, roles.keyVaultSecretsUser)
   scope: keyVault::openAIKey

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Creates or updates the app registration that stands for the Python stock agent of one azd environment.
+Creates or updates the app registration that stands for the Python agents' app of one azd environment.
 
 .DESCRIPTION
 Run once per environment, before the `azd provision` that creates the Python app. Its only job is to

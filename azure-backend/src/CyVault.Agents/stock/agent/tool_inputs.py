@@ -7,51 +7,13 @@ turns the problem into one short text, so the model can correct itself and try a
 
 import re
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated, Any
+from typing import Annotated
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationError,
-    WithJsonSchema,
-    field_validator,
-    model_validator,
-)
+from pydantic import Field, WithJsonSchema, field_validator
 
+from shared.tools import ToolInput
 from stock.domain.allocation import DEFAULT_COUNT, MAX_AMOUNT, MAX_COUNT, MIN_COUNT
 from stock.domain.fx_rates import EURO
-
-
-class ToolInput(BaseModel):
-    """What all tool inputs share."""
-
-    # The schema tells the model not to add other fields; if it still does, they are ignored.
-    model_config = ConfigDict(
-        str_strip_whitespace=True, extra="ignore", json_schema_extra={"additionalProperties": False}
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def drop_empty_values(cls, data: Any) -> Any:
-        """Treats null and blank text as "not given", so the default applies."""
-        if not isinstance(data, dict):
-            return data
-        return {
-            name: value
-            for name, value in data.items()
-            if value is not None and not (isinstance(value, str) and not value.strip())
-        }
-
-    @classmethod
-    def schema_for_model(cls) -> dict[str, Any]:
-        """The JSON schema for the AI model, without the titles and docstring Pydantic adds."""
-        schema = cls.model_json_schema()
-        schema.pop("title")
-        schema.pop("description")
-        for field in schema["properties"].values():
-            field.pop("title")
-        return schema
 
 
 class TopStocksInput(ToolInput):
@@ -128,17 +90,8 @@ class AllocationInput(ToolInput):
         return currency
 
 
-def error_text(error: ValidationError) -> str:
-    """The problems Pydantic found, as one short text for the AI model."""
-    texts = []
-    for problem in error.errors():
-        field = problem["loc"][0] if problem["loc"] else "input"
-        if problem["type"] == "value_error":  # raised by a validator above, already a full sentence
-            texts.append(str(problem["ctx"]["error"]))
-        elif field == "ticker":
-            texts.append("Give a ticker, e.g. AAPL.")
-        elif field == "amount":
-            texts.append("Give the amount as a number, e.g. 2000.")
-        else:
-            texts.append(f"{field}: {problem['msg']}.")
-    return " ".join(texts)
+FIELD_HINTS = {
+    "ticker": "Give a ticker, e.g. AAPL.",
+    "amount": "Give the amount as a number, e.g. 2000.",
+}
+"""What error_text tells the model about these fields, instead of Pydantic's own words."""

@@ -74,22 +74,30 @@ IReadOnlyDictionary<string, OpenAI.Chat.ChatClient> chatClients = models is null
     ? new Dictionary<string, OpenAI.Chat.ChatClient>()
     : chatModels.All.ToDictionary(model => model.Id, model => models.GetChatClient(model.Deployment), StringComparer.OrdinalIgnoreCase);
 // The accounts sub-agent: the balance tools for the signed-in user only, its own prompt, on
-// AccountsAgent:Model (else the assistant's default).
-builder.Services.AddSingleton(sp =>
+// AccountsAgent:Model (else the assistant's default). With AccountsAgent:Runtime = python, the Python app
+// (src/CyVault.Agents) answers instead.
+if (PythonAgentOptions.From(builder.Configuration.GetSection("AccountsAgent")) is { } pythonAccountsAgent)
 {
-    var accountsModel = AccountsAgent.ResolveModel(chatModels, builder.Configuration["AccountsAgent:Model"]);
-    return new AccountsAgent(
-        accountsModel is null ? null : chatClients.GetValueOrDefault(accountsModel.Id),
-        accountsModel?.Id ?? "",
-        sp.GetRequiredService<AssistantTools>(),
-        sp.GetRequiredService<TimeProvider>(),
-        sp.GetRequiredService<ILogger<AccountsAgent>>());
-});
+    builder.Services.AddPythonAccountsAgent(pythonAccountsAgent, new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned));
+}
+else
+{
+    builder.Services.AddKeyedSingleton<ISubAgent>(AccountsAgent.AgentId, (sp, _) =>
+    {
+        var accountsModel = AccountsAgent.ResolveModel(chatModels, builder.Configuration["AccountsAgent:Model"]);
+        return new AccountsAgent(
+            accountsModel is null ? null : chatClients.GetValueOrDefault(accountsModel.Id),
+            accountsModel?.Id ?? "",
+            sp.GetRequiredService<AssistantTools>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<AccountsAgent>>());
+    });
+}
 // The assistant is the team lead: it runs on the model the user picks and routes to the sub-agents,
 // each on its own model. Diagram: docs/azure/assistant-multi-agent.svg.
 builder.Services.AddSingleton(sp => new AssistantChat(
     chatClients,
-    [sp.GetRequiredService<AccountsAgent>(), sp.GetRequiredKeyedService<ISubAgent>(StockAgent.AgentId)],
+    [sp.GetRequiredKeyedService<ISubAgent>(AccountsAgent.AgentId), sp.GetRequiredKeyedService<ISubAgent>(StockAgent.AgentId)],
     TimeProvider.System,
     sp.GetRequiredService<ILogger<AssistantChat>>()));
 builder.Services.AddSingleton(_ => CreateAssistantUsageTable(builder.Configuration.GetSection("AssistantUsageStorage")));
@@ -169,7 +177,7 @@ builder.Services.AddTransient<RunStockScoring>();
 // The stock sub-agent: its own prompt and tools over the stock tables, on StockAgent:Model (else the
 // assistant's default), with that model's client from the list above. The team lead calls it. With
 // StockAgent:Runtime = python, the Python app (src/CyVault.Agents) answers instead.
-if (PythonStockAgentOptions.From(builder.Configuration.GetSection("StockAgent")) is { } pythonStockAgent)
+if (PythonAgentOptions.From(builder.Configuration.GetSection("StockAgent")) is { } pythonStockAgent)
 {
     builder.Services.AddPythonStockAgent(pythonStockAgent, new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned));
 }

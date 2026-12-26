@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Azure.Core;
 using Azure.Identity;
 using CyVault.Api.Assistant;
 using CyVault.Api.Assistant.Agents;
@@ -41,8 +40,8 @@ public sealed class PythonStockAgentTests
 
     // ---- The setting ----
 
-    private static PythonStockAgentOptions? Options(string? runtime, string? url = null, string? audience = null) =>
-        PythonStockAgentOptions.From(new ConfigurationBuilder()
+    private static PythonAgentOptions? Options(string? runtime, string? url = null, string? audience = null) =>
+        PythonAgentOptions.From(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["StockAgent:Runtime"] = runtime,
@@ -66,7 +65,7 @@ public sealed class PythonStockAgentTests
     [InlineData("http://127.0.0.1:7072/", "http://127.0.0.1:7072/")]
     [InlineData("http://[::1]:7072", "http://[::1]:7072/")]
     public void Python_takes_the_host_of_an_https_or_local_url(string url, string expected) =>
-        Assert.Equal(new PythonStockAgentOptions(new Uri(expected), null), Options("Python", url, audience: " "));
+        Assert.Equal(new PythonAgentOptions(new Uri(expected), null), Options("Python", url, audience: " "));
 
     [Theory]
     [InlineData(null)]
@@ -99,7 +98,7 @@ public sealed class PythonStockAgentTests
     [Fact]
     public async Task It_sends_only_the_question_and_maps_the_answer()
     {
-        var server = new FakeServer(Reply(Contract["response"]!.ToJsonString()));
+        var server = new FakePythonApp(FakePythonApp.Reply(Contract["response"]!.ToJsonString()));
 
         var result = await Agent(server).AskAsync((string)Contract["request"]!["question"]!, new AgentCaller(Oid), None);
 
@@ -123,7 +122,7 @@ public sealed class PythonStockAgentTests
     [Fact]
     public async Task A_model_that_isnt_on_the_list_keeps_its_tokens_and_is_logged_as_an_error()
     {
-        var result = await Agent(new FakeServer(Reply(Answer(model: "gpt-other")))).AskAsync(Question, AgentCaller.None, None);
+        var result = await Agent(new FakePythonApp(FakePythonApp.Reply(Answer(model: "gpt-other")))).AskAsync(Question, AgentCaller.None, None);
 
         // Not the default model's id: that would give it the wrong price without anybody noticing.
         Assert.Equal(new AssistantUsage("gpt-other", 1, 300, 0, 30), result.Usage);
@@ -133,7 +132,7 @@ public sealed class PythonStockAgentTests
     [Fact]
     public async Task A_model_is_recorded_under_the_lists_own_id()
     {
-        var result = await Agent(new FakeServer(Reply(Answer(model: "GPT-5.4-Mini")))).AskAsync(Question, AgentCaller.None, None);
+        var result = await Agent(new FakePythonApp(FakePythonApp.Reply(Answer(model: "GPT-5.4-Mini")))).AskAsync(Question, AgentCaller.None, None);
 
         Assert.Equal("gpt-5.4-mini", result.Usage.Model);
         Assert.Empty(logs.Errors);
@@ -144,7 +143,7 @@ public sealed class PythonStockAgentTests
     [Fact]
     public async Task Without_an_audience_no_token_is_sent()
     {
-        var server = new FakeServer(Reply(Answer()));
+        var server = new FakePythonApp(FakePythonApp.Reply(Answer()));
 
         await Agent(server).AskAsync(Question, AgentCaller.None, None);
 
@@ -155,7 +154,7 @@ public sealed class PythonStockAgentTests
     [Fact]
     public async Task With_an_audience_the_apps_own_token_is_sent()
     {
-        var server = new FakeServer(Reply(Answer()));
+        var server = new FakePythonApp(FakePythonApp.Reply(Answer()));
 
         await Agent(server, audience: "api://stock-agent").AskAsync(Question, new AgentCaller(Oid), None);
 
@@ -183,7 +182,7 @@ public sealed class PythonStockAgentTests
     {
         var lead = LeadAsking(Question);
 
-        var reply = await Lead(lead, Agent(new FakeServer(Reply(Contract["response"]!.ToJsonString()))))
+        var reply = await Lead(lead, Agent(new FakePythonApp(FakePythonApp.Reply(Contract["response"]!.ToJsonString()))))
             .AskAsync(LeadModel, Oid, "Best stock?", [], None);
 
         var result = ToolResult(lead);
@@ -203,29 +202,29 @@ public sealed class PythonStockAgentTests
     [MemberData(nameof(Failures))]
     public async Task A_failure_is_unavailable_for_the_lead_and_leaks_nothing(string kind)
     {
-        FakeServer.Respond respond = kind switch
+        FakePythonApp.Respond respond = kind switch
         {
-            "redirect" => Reply("", HttpStatusCode.TemporaryRedirect),
+            "redirect" => FakePythonApp.Reply("", HttpStatusCode.TemporaryRedirect),
             "unreachable" => (_, _) => Task.FromException<HttpResponseMessage>(new HttpRequestException("Connection refused")),
-            "timeout" => NeverAnswer,
-            "no token" => Reply(Answer()),
-            "no body" => Reply(""),
-            "null" => Reply("null"),
-            "{}" => Reply("{}"),
-            "html" => Reply($"<html>{SecretAnswer}</html>", contentType: "text/html"),
+            "timeout" => FakePythonApp.NeverAnswer,
+            "no token" => FakePythonApp.Reply(Answer()),
+            "no body" => FakePythonApp.Reply(""),
+            "null" => FakePythonApp.Reply("null"),
+            "{}" => FakePythonApp.Reply("{}"),
+            "html" => FakePythonApp.Reply($"<html>{SecretAnswer}</html>", contentType: "text/html"),
             // Starts like the JSON literal null: the JSON reader's own error would quote it.
-            "plain text" => Reply(SecretAnswer),
-            "null answer" => Reply("""{"answer":null,"promptVersion":"stock-v3","usage":{"model":"gpt-5.4-mini","modelCalls":1,"inputTokens":1,"cachedInputTokens":0,"outputTokens":1}}"""),
-            "no usage" => Reply($$"""{"answer":"{{SecretAnswer}}","promptVersion":"stock-v3"}"""),
-            "no tokens" => Reply($$"""{"answer":"{{SecretAnswer}}","promptVersion":"stock-v3","usage":{"model":"gpt-5.4-mini"} }"""),
-            "blank model" => Reply(Answer(model: " ")),
-            "negative tokens" => Reply(Answer(inputTokens: -300)),
-            "no model calls" => Reply(Answer(modelCalls: 0)),
-            _ => Reply($$"""{"error":"x","message":"{{SecretAnswer}}"}""", (HttpStatusCode)int.Parse(kind)),
+            "plain text" => FakePythonApp.Reply(SecretAnswer),
+            "null answer" => FakePythonApp.Reply("""{"answer":null,"promptVersion":"stock-v3","usage":{"model":"gpt-5.4-mini","modelCalls":1,"inputTokens":1,"cachedInputTokens":0,"outputTokens":1}}"""),
+            "no usage" => FakePythonApp.Reply($$"""{"answer":"{{SecretAnswer}}","promptVersion":"stock-v3"}"""),
+            "no tokens" => FakePythonApp.Reply($$"""{"answer":"{{SecretAnswer}}","promptVersion":"stock-v3","usage":{"model":"gpt-5.4-mini"} }"""),
+            "blank model" => FakePythonApp.Reply(Answer(model: " ")),
+            "negative tokens" => FakePythonApp.Reply(Answer(inputTokens: -300)),
+            "no model calls" => FakePythonApp.Reply(Answer(modelCalls: 0)),
+            _ => FakePythonApp.Reply($$"""{"error":"x","message":"{{SecretAnswer}}"}""", (HttpStatusCode)int.Parse(kind)),
         };
         if (kind == "no token") credential.Error = new CredentialUnavailableException("No Managed Identity here.");
         var agent = Agent(
-            new FakeServer(respond), audience: kind == "no token" ? "api://stock-agent" : null,
+            new FakePythonApp(respond), audience: kind == "no token" ? "api://stock-agent" : null,
             timeout: kind == "timeout" ? TimeSpan.FromMilliseconds(50) : null);
         var lead = LeadAsking(Question);
 
@@ -246,10 +245,10 @@ public sealed class PythonStockAgentTests
     public async Task The_user_hanging_up_cancels_the_call_and_isnt_an_agent_failure()
     {
         using var hangUp = new CancellationTokenSource();
-        var server = new FakeServer((request, cancellationToken) =>
+        var server = new FakePythonApp((request, cancellationToken) =>
         {
             hangUp.Cancel();
-            return NeverAnswer(request, cancellationToken);
+            return FakePythonApp.NeverAnswer(request, cancellationToken);
         });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -268,33 +267,20 @@ public sealed class PythonStockAgentTests
         usage = new { model, modelCalls, inputTokens, cachedInputTokens = 0, outputTokens = 30 },
     });
 
-    private static FakeServer.Respond Reply(
-        string body, HttpStatusCode status = HttpStatusCode.OK, string contentType = "application/json") =>
-        (_, _) => Task.FromResult(new HttpResponseMessage(status)
-        {
-            Content = new StringContent(body, System.Text.Encoding.UTF8, contentType),
-        });
-
-    private static async Task<HttpResponseMessage> NeverAnswer(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        await Task.Delay(Timeout.Infinite, cancellationToken);
-        throw new InvalidOperationException("Not reached.");
-    }
-
     /// <summary>The registrations Program makes for python; with a <paramref name="server"/>, it replaces the network.</summary>
-    private IServiceCollection Services(FakeServer? server, string? audience = null, TimeSpan? timeout = null)
+    private IServiceCollection Services(FakePythonApp? server, string? audience = null, TimeSpan? timeout = null)
     {
         var services = new ServiceCollection()
             .AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs))
             .AddSingleton(Models)
-            .AddPythonStockAgent(new PythonStockAgentOptions(new Uri("https://agents.example.com"), audience), credential);
+            .AddPythonStockAgent(new PythonAgentOptions(new Uri("https://agents.example.com"), audience), credential);
         var http = services.AddHttpClient(PythonStockAgent.HttpClientName);
         if (server is not null) http.ConfigurePrimaryHttpMessageHandler(() => server);
         if (timeout is { } limit) http.ConfigureHttpClient(client => client.Timeout = limit);
         return services;
     }
 
-    private ISubAgent Agent(FakeServer server, string? audience = null, TimeSpan? timeout = null) =>
+    private ISubAgent Agent(FakePythonApp server, string? audience = null, TimeSpan? timeout = null) =>
         Services(server, audience, timeout).BuildServiceProvider().GetRequiredKeyedService<ISubAgent>(StockAgent.AgentId);
 
     private static FakeChatClient LeadAsking(string question)
@@ -310,56 +296,4 @@ public sealed class PythonStockAgentTests
 
     private static JsonElement ToolResult(FakeChatClient lead) =>
         JsonDocument.Parse(Assert.Single(lead.Calls[1].Messages.OfType<ToolChatMessage>()).Content[0].Text).RootElement.Clone();
-
-    /// <summary>The Python app: answers from a function, and keeps what it was sent (read here, before the client disposes it).</summary>
-    private sealed class FakeServer(FakeServer.Respond respond) : HttpMessageHandler
-    {
-        public delegate Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken cancellationToken);
-
-        public List<(string Line, string Headers, long? ContentLength, string Body)> Requests { get; } = [];
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            // First: reading the body here would give it a length.
-            var contentLength = request.Content!.Headers.ContentLength;
-            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
-            Requests.Add(($"{request.Method} {request.RequestUri}", $"{request.Headers}{request.Content.Headers}", contentLength, body));
-            return await respond(request, cancellationToken);
-        }
-    }
-
-    /// <summary>The app's Managed Identity: a fixed token, or <see cref="Error"/>.</summary>
-    private sealed class FakeCredential : TokenCredential
-    {
-        public Exception? Error { get; set; }
-        public List<string> Scopes { get; } = [];
-
-        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext context, CancellationToken cancellationToken)
-        {
-            Scopes.AddRange(context.Scopes);
-            return Error is null
-                ? ValueTask.FromResult(new AccessToken("app-token", DateTimeOffset.MaxValue))
-                : ValueTask.FromException<AccessToken>(Error);
-        }
-
-        public override AccessToken GetToken(TokenRequestContext context, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
-
-    /// <summary>Every log line of every class, HttpClient's own included, with the exception's full text.</summary>
-    private sealed class RecordingLogs : ILoggerProvider, ILogger
-    {
-        private readonly List<(LogLevel Level, string Text)> lines = [];
-
-        public IEnumerable<string> All => lines.Select(l => l.Text);
-        public IEnumerable<string> Errors => lines.Where(l => l.Level >= LogLevel.Error).Select(l => l.Text);
-
-        public ILogger CreateLogger(string categoryName) => this;
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Dispose() { }
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            lines.Add((logLevel, $"{formatter(state, exception)} {exception}"));
-    }
 }

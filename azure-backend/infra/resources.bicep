@@ -12,10 +12,12 @@ param googleProjectId string
 param googleProjectNumber string
 @description('Where the assistant\'s models run: "foundry" (Azure AI Foundry, Entra ID only) or "openai" (the OpenAI API, with a key in Key Vault).')
 param assistantProvider string
-@description('Creates the Python stock agent\'s Function App (python-agent.bicep).')
+@description('Creates the Python agents\' Function App (python-agent.bicep).')
 param deployPythonAgent bool
 @description('Which stock agent the assistant asks: "csharp" (in this app) or "python" (the Python app).')
 param stockAgentRuntime string
+@description('Which accounts agent the assistant asks: "csharp" (in this app) or "python" (the Python app, which can then read the balances).')
+param accountsAgentRuntime string
 param pythonAgentClientId string
 
 var token = toLower(uniqueString(subscription().id, resourceGroup().id, environmentName))
@@ -159,7 +161,7 @@ var finnhubKeySecretName = 'finnhub-api-key'
 // The salt that hashes oid + answerId into the eval candidates' ids, so they can't be traced back to
 // users. Set once by the developer, like the Finnhub key; until then the intake logs and does nothing.
 var feedbackIntakeSaltSecretName = 'feedback-intake-salt'
-// The model settings both Function Apps get, so the C# and the Python stock agent use the same provider
+// The model settings both Function Apps get, so the C# and the Python agents use the same provider
 // and default model. On Foundry an app calls the models with its Managed Identity; on the OpenAI API
 // with the key in Key Vault, which the Functions host reads with that identity.
 var assistantSettings = {
@@ -173,6 +175,21 @@ var stockAgentSettings = stockAgentRuntime != 'python' ? {} : {
   StockAgent__Runtime: 'python'
   StockAgent__Url: deployPythonAgent ? pythonAgent!.outputs.url : fail('STOCK_AGENT_RUNTIME=python needs DEPLOY_PYTHON_AGENT=true.')
   StockAgent__Audience: pythonAgent!.outputs.audience
+}
+// The same for the accounts agent. The two switches don't depend on each other.
+var accountsAgentSettings = accountsAgentRuntime != 'python' ? {} : {
+  AccountsAgent__Runtime: 'python'
+  AccountsAgent__Url: deployPythonAgent ? pythonAgent!.outputs.url : fail('ACCOUNTS_AGENT_RUNTIME=python needs DEPLOY_PYTHON_AGENT=true.')
+  AccountsAgent__Audience: pythonAgent!.outputs.audience
+}
+// Where the balances are: the table, the search index and the model that turns a search text into a
+// vector. The Python app gets them too, but only when it is the accounts agent.
+var balanceSettings = {
+  BalanceStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
+  BalanceStorage__TableName: balanceTableName
+  Search__Endpoint: 'https://${search.name}.search.windows.net'
+  Search__IndexName: balanceIndexName
+  Assistant__EmbeddingDeployment: embeddingModelName
 }
 
 // Built-in role definition IDs
@@ -563,8 +580,6 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       AzureAd__ClientId: entraApiClientId
       AvatarStorage__BlobServiceUri: avatarStorage.properties.primaryEndpoints.blob
       AvatarStorage__ContainerName: avatarContainerName
-      BalanceStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
-      BalanceStorage__TableName: balanceTableName
       CardStorage__TableServiceUri: avatarStorage.properties.primaryEndpoints.table
       CardStorage__CardsTableName: cardTableName
       CardStorage__PhonesTableName: phoneTableName
@@ -611,7 +626,6 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       // Assistant__Deployment and Assistant__Pricing__* are the default model's, for older code and
       // as the fallback price.
       Assistant__Deployment: assistantDefault.id
-      Assistant__EmbeddingDeployment: embeddingModelName
       Assistant__Pricing__Currency: 'USD'
       Assistant__Pricing__InputPerMillion: assistantDefault.pricing.input
       Assistant__Pricing__CachedInputPerMillion: assistantDefault.pricing.cachedInput
@@ -620,9 +634,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       Assistant__Limits__PerMinute: string(assistantLimitsPerMinute)
       Assistant__Limits__PerDay: string(assistantLimitsPerDay)
       Assistant__Limits__TokensPerDay: string(assistantLimitsTokensPerDay)
-      Search__Endpoint: 'https://${search.name}.search.windows.net'
-      Search__IndexName: balanceIndexName
-    }, assistantSettings, assistantModelSettings, stockAgentSettings)
+    }, balanceSettings, assistantSettings, assistantModelSettings, stockAgentSettings, accountsAgentSettings)
     dependsOn: [
       runtimeBlobOwner
       runtimeQueueContributor
@@ -631,7 +643,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   }
 }
 
-// ---------- Python stock agent (optional) ----------
+// ---------- Python agents (optional) ----------
 
 module pythonAgent 'python-agent.bicep' = if (deployPythonAgent) {
   name: 'python-agent'
@@ -645,6 +657,10 @@ module pythonAgent 'python-agent.bicep' = if (deployPythonAgent) {
     stockStorageName: avatarStorage.name
     stockDailyTableName: avatarStorage::tableService::stockDaily.name
     stockNewsTableName: avatarStorage::tableService::stockNews.name
+    answersAccounts: accountsAgentRuntime == 'python'
+    balanceSettings: accountsAgentRuntime == 'python' ? balanceSettings : {}
+    balanceTableName: avatarStorage::tableService::balances.name
+    searchName: search.name
     assistantSettings: assistantSettings
     foundryName: useFoundry ? foundry.name : ''
     keyVaultName: keyVault.name

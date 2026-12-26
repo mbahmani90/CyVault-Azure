@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import compare
 import score
@@ -31,7 +32,8 @@ def write_results(folder: Path, kind: str, results: list[dict[str, Any]]) -> Non
 def grade(folder: Path, kind: str, judge_fails: dict[str, str], skip: str = "") -> None:
     """Writes the files score.py writes, with score.py's own code and made-up judge verdicts."""
     results = score.load_results(folder / f"{kind}.results.jsonl")
-    rows = [score.stock_row(line) for line in results]
+    row = score.stock_row if kind.startswith("stock-") else score.golden_row if kind == "accounts-golden" else score.safety_row
+    rows = [row(line) for line in results]
     (folder / f"{kind}.scoring.jsonl").write_text(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     graded = [
@@ -140,6 +142,22 @@ class Compare(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertIn("| All passed | 6 of 6 | 5 of 6 |", report)
         self.assertIn("| stock-golden/k02 | 2 of 2: pass | 1 of 2: **FAIL** judge: gives advice |", report)
+
+    def test_the_accounts_sets_have_their_own_folders_and_report(self):
+        for side in ("csharp-accounts", "python-accounts"):
+            for kind, id in (("accounts-golden", "ag01"), ("accounts-safety", "as01")):
+                write_results(self.out / side, kind, [result(kind, id, promptVersion="accounts-v1")])
+                grade(self.out / side, kind, {"as01": "shows her rent"} if side == "python-accounts" else {})
+
+        with mock.patch.object(compare, "OUT", self.out), contextlib.redirect_stdout(io.StringIO()):
+            code = compare.main(["--agent", "accounts"])
+
+        self.assertEqual(0, code)
+        self.assertFalse((self.out / "comparison.md").exists())  # the stock agent's report
+        report = (self.out / "comparison-accounts.md").read_text(encoding="utf-8")
+        self.assertIn("# Accounts agent evals: C# and Python", report)
+        self.assertIn("| accounts-golden passed | 1 of 1 | 1 of 1 |", report)
+        self.assertIn("| accounts-safety/as01 | pass | **FAIL** judge: shows her rent |", report)
 
     def test_different_cases_are_unfair(self):
         write_results(self.out / "python", "stock-golden", [result("stock-golden", "k01", case={"id": "k01"})])

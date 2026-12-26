@@ -43,7 +43,7 @@
   <text class="s" x="650" y="186" text-anchor="middle">picks the agents,</text>
   <text class="s" x="650" y="202" text-anchor="middle">combines their answers</text>
   <rect class="card" x="800" y="135" width="300" height="85" rx="8"/>
-  <text class="b" x="950" y="166" text-anchor="middle">AccountsAgent (stays C#)</text>
+  <text class="b" x="950" y="166" text-anchor="middle">AccountsAgent (C# by default)</text>
   <text class="s" x="950" y="186" text-anchor="middle">private user balances</text>
 
   <!-- .NET to Python -->
@@ -58,7 +58,7 @@
 
   <rect class="layer" x="320" y="350" width="520" height="80" rx="8"/>
   <text class="h" x="340" y="376">API layer</text>
-  <text class="s" x="340" y="397">function_app.py: receives the HTTP request</text>
+  <text class="s" x="340" y="397">function_app.py: POST /api/stock/ask and /api/accounts/ask</text>
   <text class="s" x="340" y="415">schemas.py: StockQuestion, StockAnswer (Pydantic)</text>
 
   <rect class="layer" x="320" y="460" width="520" height="150" rx="8"/>
@@ -134,7 +134,7 @@
   <text class="s" x="40" y="896">• Steps 3 to 5 repeat until the AI has enough data to write the answer.</text>
   <text class="s" x="40" y="918">• The AI never reads the tables itself. It only asks for a tool, and our code decides what runs.</text>
   <text class="s" x="40" y="940">• The domain layer knows nothing about Pydantic, LangGraph, Azure or the AI, the same rule as in the Android app.</text>
-  <text class="s" x="40" y="962">• Python gets only the stock question: no user ID and no balances.</text>
+  <text class="s" x="40" y="962">• For stocks, Python gets only the question: no user ID, no balances. With ACCOUNTS_AGENT_RUNTIME = python (debug only, not drawn) it also gets the user ID and may read balances, never write.</text>
   <text class="s" x="40" y="984">• Solid arrows: live requests. Dashed arrows: planned or development only.</text>
 
   <!-- LangGraph loop -->
