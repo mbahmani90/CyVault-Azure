@@ -3,8 +3,10 @@
 The stock agent in Python: a port of the C# `StockAgent` in `../CyVault.Api`. It answers questions about
 S&P 500 stocks from the tables the C# nightly job fills. It only reads them.
 
-**Status: local only. Do not deploy it yet.** The endpoint is protected by a function key for now.
-Managed Identity / Entra sign-in between the .NET app and this one comes in the phase that connects them.
+**Status: local only. Do not deploy it yet.** The .NET team lead can call this app instead of its own C# agent,
+with a setting; C# is the default. The endpoint is still protected by a function key, which the .NET app doesn't
+send, so the two only work together locally, where Functions doesn't check keys. The next phase deploys it, with
+Entra sign-in in front that lets in only the .NET app's Managed Identity.
 
 Diagram: [python-stock-agent-architecture.svg](../../../docs/azure/python-stock-agent-architecture.svg)
 
@@ -60,13 +62,50 @@ With the sample settings no model is set up, so a valid question gets a 503. For
 `Assistant__Provider` to `openai` and `Assistant__OpenAIApiKey` in `local.settings.json`; those calls cost money.
 The stock tables must exist and have data: the .NET app creates them locally, and its nightly job fills them.
 
+## Use the Python agent locally
+
+The .NET app asks this app when its `StockAgent__Runtime` is `python`. In PowerShell:
+
+**1. Start this app** as in [Run](#run) above, on port 7072, with Azurite.
+
+**2. Switch the .NET app to it**, in a new terminal in `../CyVault.Api`, and start it on another port. Environment
+variables win over `local.settings.json`, and only count in this window:
+
+```powershell
+$env:StockAgent__Runtime = 'python'
+$env:StockAgent__Url = 'http://localhost:7072'
+func start --port 7071
+```
+
+**3. Switch back**: stop it, and start it without the variables:
+
+```powershell
+Remove-Item Env:StockAgent__Runtime, Env:StockAgent__Url
+func start --port 7071
+```
+
+You can also put the settings in the .NET app's `local.settings.json`:
+
+| .NET setting | Meaning |
+|---|---|
+| `StockAgent__Runtime` | `csharp` (default) or `python`; anything else stops the app at start-up |
+| `StockAgent__Url` | This app's address, needed with `python`. `https`, or `http` for localhost only |
+| `StockAgent__Audience` | Empty locally. In Azure, the audience of this app's Entra registration: the .NET app then sends a token of its Managed Identity |
+
+The team lead's own model must be set up in the .NET app too. This app's model comes from **its own** settings, and
+must be an id in the .NET app's `Assistant__Models`: that's where the price is. For any other model the answer still
+works, but its cost is recorded as 0 and the .NET app logs an error.
+
+The .NET app waits at most 60 seconds. When this app is down, slow or returns an error, the team lead gets "not
+available right now" for the stock part, as when the C# agent fails, and still answers the rest.
+
 ## The endpoint
 
-`POST /api/stock/ask` with `{ "question": "..." }`, 1 to 1000 characters.
+`POST /api/stock/ask` with `{ "question": "..." }`, 1 to 2000 characters after trimming.
 
 | Status | Body |
 |---|---|
-| 200 | `{ "answer", "promptVersion", "usage": { "model", "inputTokens", "cachedInputTokens", "outputTokens" } }` |
+| 200 | `{ "answer", "promptVersion", "usage": { "model", "modelCalls", "inputTokens", "cachedInputTokens", "outputTokens" } }` |
 | 400 | `{ "error": "invalid_question", "message" }`: not JSON, wrong length or unknown fields |
 | 502 | `{ "error": "agent_failed", "message" }`: the model or storage failed; the details are only in the log |
 | 503 | `{ "error": "not_configured", "message" }`: no model is set up |

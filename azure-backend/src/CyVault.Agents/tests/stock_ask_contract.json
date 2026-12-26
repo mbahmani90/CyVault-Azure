@@ -1,0 +1,9 @@
+{
+  "maxQuestionLength": 2000,
+  "request": { "question": "Which stock ranks best, and what's its price in €?" },
+  "response": {
+    "answer": "Apple (AAPL) ranks first at $250.00 (€200.00).",
+    "promptVersion": "stock-v3",
+    "usage": { "model": "gpt-5.4-mini", "modelCalls": 2, "inputTokens": 3000, "cachedInputTokens": 800, "outputTokens": 250 }
+  }
+}

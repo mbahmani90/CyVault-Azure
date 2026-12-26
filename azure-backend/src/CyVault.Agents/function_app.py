@@ -51,6 +51,7 @@ async def ask_stock(req: func.HttpRequest) -> func.HttpResponse:
 
     usage = Usage(
         model=reply.model,
+        model_calls=reply.model_calls,
         input_tokens=reply.usage.input_tokens,
         cached_input_tokens=reply.usage.cached_input_tokens,
         output_tokens=reply.usage.output_tokens,

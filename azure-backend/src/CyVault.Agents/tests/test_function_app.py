@@ -60,7 +60,10 @@ async def test_200_has_the_answer_and_its_usage(
         {
             "answer": ANSWER,
             "promptVersion": "stock-v3",
-            "usage": {"model": "gpt-test", "inputTokens": 2000, "cachedInputTokens": 800, "outputTokens": 200},
+            "usage": {
+                "model": "gpt-test", "modelCalls": 2,
+                "inputTokens": 2000, "cachedInputTokens": 800, "outputTokens": 200,
+            },
         },
     )
     assert "get_top_stocks" in caplog.text
@@ -71,19 +74,19 @@ async def test_200_has_the_answer_and_its_usage(
     "body",
     [
         b"", b"not json", b"[]", b"{}", b'{"question": 5}', b'{"question": "   "}', b'{"question": null}',
-        b'{"question": "Top 10?", "userId": "me"}', json.dumps({"question": "x" * 1001}).encode(),
+        b'{"question": "Top 10?", "userId": "me"}', json.dumps({"question": "x" * 2001}).encode(),
     ],
 )
 async def test_400_for_an_invalid_body(body: bytes) -> None:
     status, error = await post(body)
     assert status == 400
     assert error["error"] == "invalid_question"
-    assert "1-1000 characters" in error["message"]
+    assert "1-2000 characters" in error["message"]
 
 
-async def test_1000_characters_after_trimming_are_fine(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_2000_characters_after_trimming_are_fine(monkeypatch: pytest.MonkeyPatch) -> None:
     use_agent(monkeypatch, reply(ANSWER))
-    status, _ = await post(json.dumps({"question": " " + "x" * 1000 + " "}).encode())
+    status, _ = await post(json.dumps({"question": " " + "x" * 2000 + " "}).encode())
     assert status == 200
 
 

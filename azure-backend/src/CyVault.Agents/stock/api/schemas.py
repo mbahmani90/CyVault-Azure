@@ -5,7 +5,8 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from pydantic.alias_generators import to_camel
 
-MAX_QUESTION_LENGTH = 1000
+MAX_QUESTION_LENGTH = 2000
+"""The .NET team lead's limit too (TeamLeadTools.MaxQuestionLength); tests on both sides keep them equal."""
 
 
 class ApiModel(BaseModel):
@@ -26,6 +27,7 @@ class Usage(ApiModel):
     """The tokens the answer used, over all its model calls. Cached tokens are part of the input."""
 
     model: str
+    model_calls: int
     input_tokens: int
     cached_input_tokens: int
     output_tokens: int

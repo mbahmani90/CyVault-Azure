@@ -75,6 +75,7 @@ class AgentReply:
     answer: str
     prompt_version: str
     model: str
+    model_calls: int
     usage: TokenUsage
 
 
@@ -112,7 +113,7 @@ class StockAgent:
             "StockAgent (%s) answered with prompt %s after %d model calls with %d input and %d output tokens",
             self._model_name, PROMPT_VERSION, end["rounds"], usage.input_tokens, usage.output_tokens,
         )
-        return AgentReply(end["messages"][-1].text.strip(), PROMPT_VERSION, self._model_name, usage)
+        return AgentReply(end["messages"][-1].text.strip(), PROMPT_VERSION, self._model_name, end["rounds"], usage)
 
     async def _model_node(self, state: AgentState) -> AgentState:
         """Sends the conversation so far to the AI model."""
