@@ -8,3 +8,4 @@ README.md
 .gitignore
 local.settings.json
 local.settings.sample.json
+evals

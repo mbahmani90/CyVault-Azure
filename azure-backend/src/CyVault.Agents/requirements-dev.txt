@@ -1,5 +1,7 @@
-# The app's packages plus what the tests need.
+# The app's packages plus what the tests and evals need.
 -r requirements.txt
 pytest==9.2.0
 pytest-asyncio==1.5.0
 httpx2==2.18.2
+# The evals: C#-like regular expressions (\p{L}).
+regex==2026.12.25
