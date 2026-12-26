@@ -41,6 +41,14 @@ PROMPT_VERSION = "stock-v3"
 
 
 @dataclass(frozen=True)
+class Prompt:
+    """The agent's instructions, with {0} where today's date goes, and the name they are recorded under."""
+
+    version: str
+    text: str
+
+
+@dataclass(frozen=True)
 class TokenUsage:
     """Tokens used. Cached input tokens are part of input_tokens, as the API counts them."""
 
@@ -80,16 +88,25 @@ class AgentReply:
 
 
 class StockAgent:
-    """Answers questions about S&P 500 stocks. It keeps nothing between questions."""
+    """Answers questions about S&P 500 stocks. It keeps nothing between questions.
+
+    The app uses the released prompt. Only the evals pass another one, to try it out.
+    """
 
     def __init__(
-        self, model: BaseChatModel, model_name: str, tools: StockTools, clock: Clock = utc_now
+        self,
+        model: BaseChatModel,
+        model_name: str,
+        tools: StockTools,
+        clock: Clock = utc_now,
+        prompt: Prompt | None = None,
     ) -> None:
         self._model = model.bind_tools(TOOL_DEFINITIONS)
         self._model_last_round = model.bind_tools(TOOL_DEFINITIONS, tool_choice="none")
         self._model_name = model_name
         self._tools = tools
         self._clock = clock
+        self._prompt = prompt or Prompt(PROMPT_VERSION, load_prompt())
 
         graph = StateGraph(AgentState)
         graph.add_node("model", self._model_node)
@@ -103,7 +120,7 @@ class StockAgent:
         """Runs the loop for one question."""
         today = self._clock().strftime("%Y-%m-%d")
         start: AgentState = {
-            "messages": [SystemMessage(load_prompt().replace("{0}", today)), HumanMessage(question)],
+            "messages": [SystemMessage(self._prompt.text.replace("{0}", today)), HumanMessage(question)],
             "rounds": 0,
             "usage": TokenUsage(),
         }
@@ -111,16 +128,17 @@ class StockAgent:
         usage: TokenUsage = end["usage"]
         logger.info(
             "StockAgent (%s) answered with prompt %s after %d model calls with %d input and %d output tokens",
-            self._model_name, PROMPT_VERSION, end["rounds"], usage.input_tokens, usage.output_tokens,
+            self._model_name, self._prompt.version, end["rounds"], usage.input_tokens, usage.output_tokens,
         )
-        return AgentReply(end["messages"][-1].text.strip(), PROMPT_VERSION, self._model_name, end["rounds"], usage)
+        answer = end["messages"][-1].text.strip()
+        return AgentReply(answer, self._prompt.version, self._model_name, end["rounds"], usage)
 
     async def _model_node(self, state: AgentState) -> AgentState:
         """Sends the conversation so far to the AI model."""
         is_last_round = state["rounds"] + 1 == MAX_ROUNDS
         model = self._model_last_round if is_last_round else self._model
         message = await model.ainvoke(state["messages"])
-        return {"messages": [message], "rounds": 1, "usage": _usage_of(message)}
+        return {"messages": [message], "rounds": 1, "usage": usage_of(message)}
 
     async def _tools_node(self, state: AgentState) -> dict[str, list[ToolMessage]]:
         """Runs every tool call of the model's last message, all at the same time."""
@@ -156,7 +174,7 @@ def _tool_calls(message: AIMessage) -> list[ToolCall | InvalidToolCall]:
     return [*message.tool_calls, *message.invalid_tool_calls]
 
 
-def _usage_of(message: AIMessage) -> TokenUsage:
+def usage_of(message: AIMessage) -> TokenUsage:
     usage = message.usage_metadata
     if usage is None:
         return TokenUsage()

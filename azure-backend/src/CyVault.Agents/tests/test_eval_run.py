@@ -10,8 +10,9 @@ from langchain_openai import AzureChatOpenAI, ChatOpenAI
 from evals import run
 from evals.cases import load_seed, load_set
 from evals.models import EvalModel, is_known_prompt_version, model_from_env
-from evals.run import main, run_case, run_set
+from evals.run import load_prompt_file, main, run_case, run_set
 from fakes import FakeChatModel, reply
+from stock.agent.graph import load_prompt
 
 SEED = load_seed()
 GOLDEN = load_set("stock-golden")
@@ -126,3 +127,44 @@ def test_the_model_comes_from_the_same_settings_as_in_csharp() -> None:
     assert chosen.name == "gpt-test"
     assert (foundry.provider, foundry.name) == ("foundry", "mine")
     assert isinstance(foundry.chat, AzureChatOpenAI) and foundry.chat.openai_api_key is None
+
+
+# ---------------------------------------------------------------- a proposed prompt
+
+async def test_a_proposed_prompt_reaches_the_model_and_is_not_called_stock_v3(tmp_path: Path) -> None:
+    file = tmp_path / "proposed-prompt.md"
+    file.write_text("Today is {0}. Be kind.\n", encoding="utf-8")
+    prompt = load_prompt_file(file)
+    model = scripted(reply("It's 40."))
+
+    result = await run_case(GOLDEN, "k03", SEED, model, prompt)
+
+    assert model.chat.calls[0][0].text == "Today is 2026-12-14. Be kind."
+    assert result["promptVersion"] == prompt.version
+    assert prompt.version.startswith("proposed-") and len(prompt.version) == len("proposed-") + 8
+    file.write_text("Today is {0}. Be brief.\n", encoding="utf-8")
+    assert load_prompt_file(file).version != prompt.version
+
+
+def test_a_prompt_file_is_checked_before_any_model_is_called(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "proposed-prompt.md"
+    file.write_text(load_prompt().replace("{0}", "2026-12-14"), encoding="utf-8")
+
+    assert main(["--prompt-file", str(file)]) == 2
+    assert "The placeholder {0}" in capsys.readouterr().err
+    assert main(["--prompt-file", str(tmp_path / "missing.md")]) == 2
+    assert "There's no file" in capsys.readouterr().err
+
+
+def test_repeated_runs_get_a_folder_each(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    file = tmp_path / "proposed-prompt.md"
+    file.write_text(load_prompt() + "\nBe kind.", encoding="utf-8")
+    monkeypatch.setattr(run, "model_from_env", lambda env: scripted())  # every case fails: the script is empty
+
+    assert main(["--prompt-file", str(file), "--set", "stock-safety", "--repeat", "2", "--out", str(tmp_path)]) == 1
+
+    for folder in ("run-1", "run-2"):
+        lines = (tmp_path / folder / "stock-safety.results.jsonl").read_text(encoding="utf-8").splitlines()
+        assert [json.loads(line)["promptVersion"] for line in lines] == [load_prompt_file(file).version] * 5

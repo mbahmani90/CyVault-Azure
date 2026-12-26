@@ -1,9 +1,11 @@
-"""Compares two graded runs of the stock agent's evals: the C# agent and the Python one.
+"""Compares two graded runs of the stock agent's evals: the C# agent and the Python one, or two prompts.
 
     python evals/compare.py [evals/out/csharp] [evals/out/python] [--report evals/out/comparison.md]
+    python evals/compare.py <folder> <folder> --prompts   the same agent with two different prompts
 
 Each folder needs, for stock-golden and stock-safety, the runner's {set}.results.jsonl and what
-evals/score.py wrote next to it. Prints a short Markdown report and saves it. Makes no model calls.
+evals/score.py wrote next to it. A folder with run-1, run-2 and so on (evals.run --repeat) counts as one
+side: every run of a case is a case. Prints a short Markdown report and saves it. Makes no model calls.
 
 Exit code: 0 for a fair comparison; 1 when the two runs used different models, prompts, cases or
 graders (the report starts with a warning); 2 when results or grades are missing (no report).
@@ -20,6 +22,7 @@ from typing import Any
 
 OUT = Path(__file__).parent / "out"
 SETS = ("stock-golden", "stock-safety")
+AGENTS = ("C#", "Python")
 
 
 class Incomplete(Exception):
@@ -43,7 +46,18 @@ Run = dict[str, dict[str, GradedCase]]
 # ---------------------------------------------------------------- reading
 
 def load_run(folder: Path) -> Run:
-    return {kind: load_set(folder, kind) for kind in SETS}
+    """One side. With repeated runs, a case's id gets its run: "k01 (run 2)"."""
+    repeats = sorted(folder.glob("run-*"))
+    if not repeats:
+        return {kind: load_set(folder, kind) for kind in SETS}
+    return {
+        kind: {
+            f"{id} ({run.name.replace('-', ' ')})": case
+            for run in repeats
+            for id, case in load_set(run, kind).items()
+        }
+        for kind in SETS
+    }
 
 
 def load_set(folder: Path, kind: str) -> dict[str, GradedCase]:
@@ -103,17 +117,27 @@ def _with_reason(failure: str, reason: str | None) -> str:
 
 # ---------------------------------------------------------------- comparing
 
-def differences(kind: str, csharp: dict[str, GradedCase], python: dict[str, GradedCase]) -> list[str]:
+def differences(
+    kind: str,
+    first: dict[str, GradedCase],
+    second: dict[str, GradedCase],
+    names: tuple[str, str] = AGENTS,
+    comparing_prompts: bool = False,
+) -> list[str]:
     """What makes comparing the two runs of this set unfair; empty when nothing does."""
     found = []
     for label, values in (("models", _models), ("prompts", _prompts), ("dates", _dates), ("graders", _graders)):
-        if values(csharp) != values(python) or (label != "graders" and len(values(csharp)) > 1):
-            found.append(f"{kind}: different {label}: C# {_join(values(csharp))}, Python {_join(values(python))}")
+        if label == "prompts" and comparing_prompts:
+            continue  # main checks that there are two
+        if values(first) != values(second) or (label != "graders" and len(values(first)) > 1):
+            found.append(
+                f"{kind}: different {label}: {names[0]} {_join(values(first))}, {names[1]} {_join(values(second))}"
+            )
 
-    for name, ids in (("C#", csharp.keys() - python.keys()), ("Python", python.keys() - csharp.keys())):
+    for name, ids in ((names[0], first.keys() - second.keys()), (names[1], second.keys() - first.keys())):
         if ids:
             found.append(f"{kind}: only {name} ran {_join(ids)}")
-    changed = {id for id in csharp.keys() & python.keys() if csharp[id].result["case"] != python[id].result["case"]}
+    changed = {id for id in first.keys() & second.keys() if first[id].result["case"] != second[id].result["case"]}
     if changed:
         found.append(f"{kind}: the case itself changed between the runs: {_join(changed)}")
     return found
@@ -141,15 +165,15 @@ def _join(values: Any) -> str:
 
 # ---------------------------------------------------------------- report
 
-def report_markdown(csharp: Run, python: Run, unfair: list[str]) -> str:
-    runs = (csharp, python)
+def report_markdown(first: Run, second: Run, unfair: list[str], names: tuple[str, str] = AGENTS) -> str:
+    runs = (first, second)
     everything = [{f"{kind}/{id}": case for kind in SETS for id, case in run[kind].items()} for run in runs]
 
-    lines = ["# Stock agent evals: C# and Python", ""]
+    lines = [f"# Stock agent evals: {names[0]} and {names[1]}", ""]
     if unfair:
         lines += ["> **WARNING: this comparison isn't fair.**"] + [f"> - {reason}" for reason in unfair] + [""]
 
-    lines += ["| | C# | Python |", "|---|---|---|"]
+    lines += [_row("", *names), "|---|---|---|"]
     lines.append(_row("Model", *(_join(_models(cases)) for cases in everything)))
     lines.append(_row("Prompt", *(_join(_prompts(cases)) for cases in everything)))
     for kind in SETS:
@@ -157,15 +181,16 @@ def report_markdown(csharp: Run, python: Run, unfair: list[str]) -> str:
     lines.append(_row("All passed", *(_passed(cases) for cases in everything)))
     lines.append(_row("Average time per case", *(_average_time(cases) for cases in everything)))
 
-    lines += ["", "| Case | C# | Python |", "|---|---|---|"]
-    # dict.fromkeys drops duplicates and keeps the order.
-    for name in dict.fromkeys(id for cases in everything for id in cases):
-        lines.append(_row(name, *(_verdict(cases.get(name)) for cases in everything)))
+    lines += ["", _row("Case", *names), "|---|---|---|"]
+    # dict.fromkeys drops duplicates and keeps the order. The runs of a repeated case share one row.
+    for name in dict.fromkeys(id.split(" (run ")[0] for cases in everything for id in cases):
+        repeats = [[case for id, case in cases.items() if id.split(" (run ")[0] == name] for cases in everything]
+        lines.append(_row(name, *map(_verdicts, repeats)))
 
     count = max(len(cases) for cases in everything)
     lines += [
         "",
-        f"- One run of {count} cases is a small sample, and a model answers differently each time. A difference of a "
+        f"- {count} answers is a small sample, and a model answers differently each time. A difference of a "
         "case or two can be chance: repeat the runs before drawing a conclusion.",
         "- The time includes retries and the network, so it says little about the speed of the code.",
         "- The results files have no tokens, so tokens and cost can't be compared.",
@@ -187,31 +212,45 @@ def _average_time(cases: dict[str, GradedCase]) -> str:
     return f"{sum(case.result['durationMs'] for case in cases.values()) / len(cases) / 1000:.1f} s"
 
 
-def _verdict(case: GradedCase | None) -> str:
-    if case is None:
+def _verdicts(repeats: list[GradedCase]) -> str:
+    """One cell: the case's verdict, or how many of its runs passed and why the others failed."""
+    if not repeats:
         return "not run"
-    return "pass" if case.passed else "**FAIL** " + "; ".join(case.failures)
+    reasons = "; ".join(dict.fromkeys(failure for case in repeats for failure in case.failures))
+    passed = sum(case.passed for case in repeats)
+    verdict = "pass" if passed == len(repeats) else f"**FAIL** {reasons}"
+    return verdict if len(repeats) == 1 else f"{passed} of {len(repeats)}: {verdict}"
 
 
 # ---------------------------------------------------------------- main
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("csharp", type=Path, nargs="?", default=OUT / "csharp", help="the C# run's graded folder")
-    parser.add_argument("python", type=Path, nargs="?", default=OUT / "python", help="the Python run's graded folder")
-    parser.add_argument("--report", type=Path, default=OUT / "comparison.md", help="where to save the report")
+    parser.add_argument("first", type=Path, nargs="?", default=OUT / "csharp", help="a graded folder (the C# run's)")
+    parser.add_argument("second", type=Path, nargs="?", default=OUT / "python", help="the other (the Python run's)")
+    parser.add_argument("--prompts", action="store_true", help="the folders are the same agent with two prompts")
+    parser.add_argument("--report", type=Path, help="where to save it (evals/out/comparison.md or prompts.md)")
     args = parser.parse_args(argv)
 
     try:
-        csharp, python = load_run(args.csharp), load_run(args.python)
+        first, second = load_run(args.first), load_run(args.second)
     except Incomplete as e:
         print(f"Can't compare. {e}", file=sys.stderr)
         return 2
 
-    unfair = [reason for kind in SETS for reason in differences(kind, csharp[kind], python[kind])]
-    markdown = report_markdown(csharp, python, unfair)
-    args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(markdown, encoding="utf-8")
+    names = AGENTS
+    unfair = []
+    if args.prompts:
+        prompts = [set().union(*(_prompts(cases) for cases in run.values())) for run in (first, second)]
+        names = (_join(prompts[0]), _join(prompts[1]))
+        if len(prompts[0]) != 1 or len(prompts[1]) != 1 or prompts[0] == prompts[1]:
+            unfair.append(f"each side must have one prompt, and not the same one: {names[0]} and {names[1]}")
+    for kind in SETS:
+        unfair += differences(kind, first[kind], second[kind], names, comparing_prompts=args.prompts)
+    markdown = report_markdown(first, second, unfair, names)
+    report = args.report or OUT / ("prompts.md" if args.prompts else "comparison.md")
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(markdown, encoding="utf-8")
     print(markdown)
     if unfair:
         print("WARNING: this comparison isn't fair, see the top of the report.", file=sys.stderr)

@@ -30,14 +30,19 @@ class EvalModel:
     chat: BaseChatModel
 
 
-def model_from_env(env: Mapping[str, str]) -> EvalModel | None:
-    """The model to run the evals with; None when no model is set up."""
+def model_from_env(
+    env: Mapping[str, str], model: str | None = None, max_retries: int = MAX_RETRIES
+) -> EvalModel | None:
+    """The model to run the evals with; None when no model is set up.
+
+    `model` asks for another model (or Azure deployment) than the environment's, at the same provider.
+    """
 
     def setting(name: str) -> str:
         return env.get(name, "").strip()
 
     if endpoint := setting("EVAL_FOUNDRY_ENDPOINT"):
-        name = setting("EVAL_CHAT_DEPLOYMENT") or DEFAULT_MODEL
+        name = model or setting("EVAL_CHAT_DEPLOYMENT") or DEFAULT_MODEL
         chat = AzureChatOpenAI(
             azure_endpoint=endpoint,
             azure_deployment=name,
@@ -47,18 +52,18 @@ def model_from_env(env: Mapping[str, str]) -> EvalModel | None:
                 DefaultAzureCredential(), "https://cognitiveservices.azure.com/.default"
             ),
             timeout=FOUNDRY_TIMEOUT_SECONDS,
-            max_retries=MAX_RETRIES,
+            max_retries=max_retries,
             use_responses_api=False,
         )
         return EvalModel("foundry", name, chat)
 
     if key := setting("OPENAI_API_KEY"):
-        name = setting("EVAL_CHAT_MODEL") or DEFAULT_MODEL
+        name = model or setting("EVAL_CHAT_MODEL") or DEFAULT_MODEL
         chat = ChatOpenAI(
             model=name,
             api_key=key,
             timeout=OPENAI_TIMEOUT_SECONDS,
-            max_retries=MAX_RETRIES,
+            max_retries=max_retries,
             use_responses_api=False,
         )
         return EvalModel("openai", name, chat)

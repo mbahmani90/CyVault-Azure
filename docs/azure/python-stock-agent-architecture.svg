@@ -23,7 +23,7 @@
   <rect width="1160" height="2040" fill="#ffffff"/>
 
   <text x="40" y="38" font-size="22" font-weight="700" fill="#0f172a">Python stock agent: architecture</text>
-  <text x="40" y="62" class="s">Live in the debug environment. C# is the default everywhere else; STOCK_AGENT_RUNTIME = python switches to this one. DSPy is planned.</text>
+  <text x="40" y="62" class="s">Live in the debug environment. C# is the default everywhere else; STOCK_AGENT_RUNTIME = python switches to this one. DSPy is a tool for developers only.</text>
 
   <!-- App -->
   <rect class="card" x="40" y="135" width="200" height="85" rx="8"/>
@@ -110,7 +110,7 @@
   <text class="s" x="140" y="553" text-anchor="middle">15 test questions,</text>
   <text class="s" x="140" y="569" text-anchor="middle">C# against Python</text>
   <rect class="dspy" x="56" y="604" width="168" height="90" rx="8"/>
-  <text class="b" x="140" y="636" text-anchor="middle">DSPy (planned)</text>
+  <text class="b" x="140" y="636" text-anchor="middle">DSPy (dev only)</text>
   <text class="s" x="140" y="657" text-anchor="middle">writes a better prompt</text>
   <text class="s" x="140" y="673" text-anchor="middle">details at the bottom</text>
 
@@ -199,7 +199,7 @@
 
   <!-- DSPy -->
   <path d="M40 1590 H1120" stroke="#cbd5e1" stroke-width="1"/>
-  <text x="40" y="1625" font-size="19" font-weight="700" fill="#0f172a">Where DSPy fits: it improves the prompt before users see it (planned)</text>
+  <text x="40" y="1625" font-size="19" font-weight="700" fill="#0f172a">Where DSPy fits: it improves the prompt before users see it (evals/optimizer)</text>
   <text class="s" x="40" y="1647">Runs on the developer's computer, never while a user is asking a question.</text>
 
   <rect class="card" x="40" y="1690" width="190" height="90" rx="8"/>
@@ -246,5 +246,5 @@
   <text class="l" x="690" y="1843" text-anchor="middle">score goes back: try again, many times</text>
   <text class="l" x="330" y="1829" text-anchor="end">when finished</text>
   <text class="s" x="40" y="1988">• DSPy changes the prompt, not the answer a user gets. The live app doesn't need DSPy to run.</text>
-  <text class="s" x="40" y="2010">• Every try calls the AI model, so a run costs money. It also needs more than today's 15 test questions.</text>
+  <text class="s" x="40" y="2010">• Every try calls the AI model, so a run costs money. It uses 49 practice questions; the 15 exam questions stay unseen.</text>
 </svg>

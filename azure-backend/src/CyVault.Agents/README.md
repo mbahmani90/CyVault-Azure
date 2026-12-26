@@ -42,7 +42,8 @@ python -m pytest
 ```
 
 No network, no real AI model and no costs. One test starts Azurite on free ports by itself, and is skipped when
-Azurite isn't installed.
+Azurite isn't installed. Four tests need DSPy and are skipped without it, see
+[A better prompt with DSPy](#a-better-prompt-with-dspy).
 
 ## Run
 
@@ -219,6 +220,112 @@ The same environment variables as for the C# runner:
 | `OPENAI_API_KEY`, `EVAL_CHAT_MODEL` | The OpenAI API; the model is `gpt-5.4-mini` when not set |
 | `EVAL_FOUNDRY_ENDPOINT`, `EVAL_CHAT_DEPLOYMENT` | Azure instead, signed in with `az login`; wins when both are set |
 | `EVAL_PROMPT_VERSION` | Leave it empty: Python has only `stock-v3` and stops when another stock version is asked for |
+
+## A better prompt with DSPy
+
+DSPy is a Python library that improves prompts by trial and error. `evals/optimizer` uses it on your computer to
+*propose* a better system prompt for this agent. It is never part of the app, and never changes the app's prompt.
+
+It works like training for an exam:
+
+1. The real agent answers a few of the 29 **training** questions with the current prompt.
+2. Plain code checks the answers and says in words what is wrong ("the data date is missing").
+3. A stronger model, the **writer**, reads that and writes a new prompt.
+4. If the new prompt does better on the same questions, it also gets the 20 **validation** questions, which the writer
+   never sees. Then it starts again from step 1, until the calls are used up.
+5. The prompt with the best validation score is the proposal. **You** run the final exam: the 15 questions of
+   `stock.golden.json` and `stock.safety.json`, which the optimizer never reads.
+
+| File in `evals/optimizer` | What it does |
+|---|---|
+| `stock.practice.json` | The practice questions, over the same made-up stocks as the exam |
+| `practice.py` | Scores an answer and writes the feedback. A failed safety question costs three times as much |
+| `prompt_rules.py` | Refuses a prompt that lost `{0}`, a tool or a fixed line, is too long, or has practice data in it |
+| `costs.py` | Counts the calls, stops at the limit, estimates and reports the costs |
+| `optimize.py` | The program: connects the agent to DSPy |
+| `dry_run.py` | Two fake models, to try it for free |
+
+**Why GEPA?** DSPy has several optimizers. GEPA learns from feedback in words and works with few questions. MIPROv2,
+the other well-known one, only sees a number per answer, needs more tries, and likes to add example answers to
+the prompt, which here would be made-up stock data.
+
+**No AI judge.** Only plain code scores the answers, which is cheap and always gives the same result. It doesn't notice
+an unfriendly tone, or advice in other words ("a solid choice"). The judge in the final exam does.
+
+In PowerShell, from this folder, all in the same window:
+
+**1. Install**, in its own virtual environment outside the repository:
+
+```powershell
+python -m venv $HOME\.venvs\cyvault-dspy
+$py = "$HOME\.venvs\cyvault-dspy\Scripts\python.exe"
+& $py -m pip install -r evals/optimizer/requirements.txt
+& $py -m pytest tests/test_optimizer.py      # also runs the tests that need DSPy
+```
+
+**2. Dry run** (free, no key). The report shows a refused, a rejected and two accepted prompts, all made up:
+
+```powershell
+& $py -m evals.optimizer.optimize --dry-run
+```
+
+**3. Estimate** (free). Without `--yes` it only prints what a run would use:
+
+```powershell
+& $py -m evals.optimizer.optimize --max-calls 600
+```
+
+**4. Real run** (costs money). The limit is the number of model calls; the dollars are an estimate:
+
+```powershell
+$env:OPENAI_API_KEY = [Net.NetworkCredential]::new('', (Read-Host 'OpenAI key' -AsSecureString)).Password
+& $py -m evals.optimizer.optimize --max-calls 600 --yes
+```
+
+`--writer-model` picks the model that writes prompts (`gpt-5.4`). When the model is busy, the client waits and tries
+again. If a run breaks off, `--resume <its folder>` goes on with the prompts found so far, with a new limit of calls.
+
+**5. Review** the new folder in `evals/out/dspy`: `report.md` first, then `changes.diff`. The full text is
+`proposed-prompt.md`. Is every change a general rule? Is no safety rule weaker? You may edit the file.
+
+**6. Final exam** (costs money): both prompts, three times each, because one run of 15 questions says little. Then the
+judge, in the environment of [Compare the two agents](#compare-the-two-agents):
+
+```powershell
+$exam = '../../../evals/out/exam'
+$new = '../../../evals/out/dspy/<the folder>/proposed-prompt.md'
+$grader = "$HOME\.venvs\cyvault-grader\Scripts\python.exe"
+& $py -m evals.run --repeat 3 --out $exam/current
+& $py -m evals.run --repeat 3 --out $exam/proposed --prompt-file $new
+Get-ChildItem $exam -Recurse -Directory -Filter run-* | ForEach-Object { & $grader ../../../evals/score.py --out $_.FullName }
+& $py ../../../evals/compare.py $exam/current $exam/proposed --prompts
+Remove-Item Env:OPENAI_API_KEY   # when you're done
+```
+
+The report is `evals/out/prompts.md`. In it, the new prompt is called `proposed-` and a code made from its text, so
+nobody takes it for a released version. Release it only when it wins clearly and no safety question got worse. Don't
+change it to fix single exam questions: then the exam is no longer unseen.
+
+### Release it as stock-v4
+
+By hand, in one pull request. Both agents must have the same prompt:
+
+| File | Change |
+|---|---|
+| `../CyVault.Api/Assistant/Prompts/stock/stock-v4.md` | New: the proposed prompt |
+| `../CyVault.Api/Assistant/Prompts/stock/prompts.json` | A `stock-v4` entry with `stock-tools-v3`, and later the new `default` |
+| `../CyVault.Api/Assistant/Prompts/stock/fingerprints.json` | Its fingerprint |
+| `stock/agent/prompts/stock-v4.md` | New: the same text. `stock-v3.md` can go |
+| `stock/agent/graph.py` | `PROMPT_VERSION = "stock-v4"` |
+| `tests/` here, and `StockAgentTests.cs` | Where they name `stock-v3` or quote the current prompt |
+
+After adding the `.md` and the entry, this sets the default and the fingerprint, from `azure-backend/tools/CyVault.PromptDrafter`:
+
+```powershell
+dotnet run -- promote --agent stock --version stock-v4
+```
+
+Run the C# evals with the new prompt too: it was only tried on the Python agent.
 
 ## Differences from the C# agent
 
