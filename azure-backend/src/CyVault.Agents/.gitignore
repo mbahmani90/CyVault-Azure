@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Azure Functions: local settings may hold keys
+local.settings.json
+.python_packages/
+
+# Azurite's local data
+__azurite_db_*
+__blobstorage__/
+__queuestorage__/
