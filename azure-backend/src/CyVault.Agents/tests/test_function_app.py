@@ -19,23 +19,29 @@ MODEL_SETTINGS = (
     "StockAgent__Model", "Assistant__DefaultModel", "Assistant__Provider", "Assistant__Endpoint", "Assistant__OpenAIApiKey",
 )
 
+# The .NET app's Managed Identity, as Bicep sets it, and the header with the caller's id.
+DOTNET_APP_ID = "0d3c1f5e-8a55-4b0e-9d0a-2f6f3f1f7a10"
+CALLER_HEADER = "X-MS-CLIENT-PRINCIPAL-ID"
+
 # The endpoint as Azure Functions finds it.
 [ENDPOINT] = function_app.app.get_functions()
 
 
 @pytest.fixture(autouse=True)
 def no_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Every test starts without model settings and without a remembered agent."""
-    for name in MODEL_SETTINGS:
+    """Every test starts as in Azure, without model settings and without a remembered agent."""
+    for name in (*MODEL_SETTINGS, "AZURE_FUNCTIONS_ENVIRONMENT"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("StockAgent__AllowedCallerId", DOTNET_APP_ID)
     forget_agent = function_app.get_agent.cache_clear
     forget_agent()
     yield
     forget_agent()
 
 
-async def post(body: bytes) -> tuple[int, dict]:
-    request = func.HttpRequest("POST", "/api/stock/ask", body=body)
+async def post(body: bytes, caller: str | None = DOTNET_APP_ID) -> tuple[int, dict]:
+    headers = {} if caller is None else {CALLER_HEADER: caller}
+    request = func.HttpRequest("POST", "/api/stock/ask", headers=headers, body=body)
     response = await ENDPOINT.get_user_function()(request)
     assert response.mimetype == "application/json"
     return response.status_code, json.loads(response.get_body())
@@ -111,6 +117,40 @@ async def test_502_when_something_fails_without_the_details(
     assert QUESTION not in caplog.text
 
 
+@pytest.mark.parametrize("caller", [None, "", "7b1f3c52-0000-4b0e-9d0a-2f6f3f1f7a10"])
+async def test_401_for_anyone_but_the_dotnet_app(caller: str | None) -> None:
+    # Before anything else: even an invalid body gets the 401.
+    status, error = await post(b"", caller)
+    assert (status, error["error"]) == (401, "unauthorized")
+
+
+@pytest.mark.parametrize("caller", [None, "", DOTNET_APP_ID])
+async def test_401_for_everyone_when_the_allowed_caller_isnt_set(
+    monkeypatch: pytest.MonkeyPatch, caller: str | None
+) -> None:
+    monkeypatch.setenv("StockAgent__AllowedCallerId", " ")
+    status, _ = await post(b"", caller)
+    assert status == 401
+
+
+async def test_the_callers_id_is_compared_without_case() -> None:
+    status, _ = await post(b"", DOTNET_APP_ID.upper())
+    assert status == 400
+
+
+@pytest.mark.parametrize(("environment", "status"), [("Development", 400), ("Production", 401), ("Staging", 401)])
+async def test_only_a_local_run_needs_no_caller(
+    monkeypatch: pytest.MonkeyPatch, environment: str, status: int
+) -> None:
+    monkeypatch.setenv("AZURE_FUNCTIONS_ENVIRONMENT", environment)
+    assert (await post(b"", caller=None))[0] == status
+
+
+def test_the_endpoint_needs_no_function_key() -> None:
+    # The .NET app sends a token, not a key; is_allowed_caller is tested above.
+    assert '"authLevel": "ANONYMOUS"' in str(ENDPOINT)
+
+
 async def test_the_openai_provider_needs_a_real_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("Assistant__Provider", "OpenAI")
     assert function_app.create_model("gpt-test") is None
@@ -142,3 +182,19 @@ async def test_the_stock_agents_own_model_goes_before_the_default(monkeypatch: p
     monkeypatch.setenv("StockAgent__Model", "stock-model")
     function_app.get_agent()
     assert asked_for == ["default-model", "stock-model"]
+
+
+async def test_with_the_settings_of_azure_everything_uses_the_managed_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    # What infra/python-agent.bicep sets with Foundry: no connection string and no key.
+    monkeypatch.delenv("StockStorage__ConnectionString", raising=False)
+    monkeypatch.setenv("StockStorage__TableServiceUri", "https://example.table.core.windows.net/")
+    monkeypatch.setenv("Assistant__Provider", "foundry")
+    monkeypatch.setenv("Assistant__Endpoint", "https://example.openai.azure.com/")
+    monkeypatch.setenv("Assistant__OpenAIApiKey", "")
+    monkeypatch.setenv("Assistant__DefaultModel", "gpt-test")
+
+    asked_for: list[str] = []
+    credential = function_app.get_credential()
+    monkeypatch.setattr(function_app, "get_credential", lambda: asked_for.append("identity") or credential)
+    assert function_app.get_agent() is not None
+    assert asked_for == ["identity", "identity"]  # the model and the tables

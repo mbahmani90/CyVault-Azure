@@ -3,10 +3,9 @@
 The stock agent in Python: a port of the C# `StockAgent` in `../CyVault.Api`. It answers questions about
 S&P 500 stocks from the tables the C# nightly job fills. It only reads them.
 
-**Status: local only. Do not deploy it yet.** The .NET team lead can call this app instead of its own C# agent,
-with a setting; C# is the default. The endpoint is still protected by a function key, which the .NET app doesn't
-send, so the two only work together locally, where Functions doesn't check keys. The next phase deploys it, with
-Entra sign-in in front that lets in only the .NET app's Managed Identity.
+**Status: runs in the debug environment only.** Everywhere else it's off by default. The .NET team lead can call this
+app instead of its own C# agent, with a setting; C# is the default. How to deploy it, switch and turn it off:
+[Python stock agent](../../README.md#python-stock-agent-debug-only) in the backend's README.
 
 Diagram: [python-stock-agent-architecture.svg](../../../docs/azure/python-stock-agent-architecture.svg)
 
@@ -99,6 +98,23 @@ works, but its cost is recorded as 0 and the .NET app logs an error.
 The .NET app waits at most 60 seconds. When this app is down, slow or returns an error, the team lead gets "not
 available right now" for the stock part, as when the C# agent fails, and still answers the rest.
 
+## In Azure
+
+Two checks make sure that only the .NET app gets an answer:
+
+1. **App Service Authentication**, set up in [`infra/python-agent.bicep`](../../infra/python-agent.bicep), checks the
+   Entra token before the request reaches Python. This is the real sign-in.
+2. **`is_allowed_caller`** in `function_app.py` compares the caller's id, which App Service puts in the header
+   `X-MS-CLIENT-PRINCIPAL-ID`, with `StockAgent__AllowedCallerId`. When the header or the setting is missing, the
+   answer is 401. So the endpoint isn't open when somebody turns the sign-in off by mistake.
+
+The second check is a safety net, not a sign-in. App Service removes this header from outside requests only while the
+sign-in is on; with it off, somebody who knows the .NET app's id could send the header. `func start` skips the check.
+
+Requests, logs and errors go to the same Application Insights as the .NET app's, without the question or the answer.
+Azure gives both apps' requests the same operation id, so no extra telemetry package is needed. The calls to the model
+and to Table Storage aren't shown one by one.
+
 ## The endpoint
 
 `POST /api/stock/ask` with `{ "question": "..." }`, 1 to 2000 characters after trimming.
@@ -107,18 +123,20 @@ available right now" for the stock part, as when the C# agent fails, and still a
 |---|---|
 | 200 | `{ "answer", "promptVersion", "usage": { "model", "modelCalls", "inputTokens", "cachedInputTokens", "outputTokens" } }` |
 | 400 | `{ "error": "invalid_question", "message" }`: not JSON, wrong length or unknown fields |
+| 401 | `{ "error": "unauthorized", "message" }`: not the .NET app, see [above](#in-azure). A 401 or 403 without this body comes from App Service |
 | 502 | `{ "error": "agent_failed", "message" }`: the model or storage failed; the details are only in the log |
 | 503 | `{ "error": "not_configured", "message" }`: no model is set up |
 
 ## Settings
 
-The names are the .NET app's.
+The names are the .NET app's. In Azure, Bicep sets them, with the same model settings for both apps.
 
 | Setting | Meaning |
 |---|---|
 | `StockStorage__ConnectionString` | Local only (Azurite). When it's set, the next one isn't used |
 | `StockStorage__TableServiceUri` | The table service in Azure, read with the Managed Identity |
 | `StockStorage__DailyTableName`, `StockStorage__NewsTableName` | Default `stockdaily` and `stocknews` |
+| `StockAgent__AllowedCallerId` | In Azure, the id of the .NET app's Managed Identity. Not used locally |
 | `StockAgent__Model` | The model; when empty, `Assistant__DefaultModel` |
 | `Assistant__Provider` | `openai` uses the OpenAI API with `Assistant__OpenAIApiKey`; anything else uses Azure OpenAI |
 | `Assistant__Endpoint` | The Azure OpenAI address, used with the Managed Identity |

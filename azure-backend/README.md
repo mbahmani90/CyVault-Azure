@@ -81,7 +81,8 @@ Fix formatting: `dotnet format src/CyVault.Api/CyVault.Api.csproj` and the same 
 
 CI runs on every change under `azure-backend/`, in `.github/workflows/ci.yml` and
 `azure-pipelines-backend.yml`: a build with warnings as errors, then unit tests, integration tests
-(Azurite as a container) and a `dotnet format` check in parallel.
+(Azurite as a container) and a `dotnet format` check in parallel. In GitHub Actions, **Python agent tests** also
+runs for changes to `src/CyVault.Agents` or `evals/`.
 
 ## Deploy to Azure
 
@@ -163,9 +164,14 @@ They must match the environment's row in the table above, and the Android build 
 Then dry-run the Entra hook: its first line names the tenant it will change, and it lists every
 change without making it:
 
-```bash
-pwsh ./infra/entra/Set-EntraApps.ps1 -EnvironmentName debug -WhatIf
+```powershell
+function v($name) { azd env get-value $name -e debug }
+./infra/entra/Set-EntraApps.ps1 -EnvironmentName debug -WhatIf -TenantId (v ENTRA_TENANT_ID) -Instance (v ENTRA_INSTANCE) `
+  -ApiClientId (v ENTRA_API_CLIENT_ID) -MobileClientId (v ENTRA_MOBILE_CLIENT_ID) -GoogleProviderId (v ENTRA_GOOGLE_PROVIDER_ID)
 ```
+
+Pass the values as above: run by hand, the script doesn't read the azd environment, and without them it uses the
+**production** tenant.
 
 If a value is wrong, fix it with `azd env set -e <env> <NAME> <value>` before deploying. After a
 deploy, the Function App's `AzureAd__TenantId` and `AzureAd__ClientId` settings show which tenant and
@@ -227,6 +233,115 @@ labels new headlines with the assistant's small model, scores each stock and sav
 the `stockdaily` and `stocknews` tables. It does nothing until the `finnhub-api-key` secret is set in
 the environment's Key Vault. What runs, the tables, the score formula and the one-time setup:
 [stock-data.md](../docs/azure/stock-data.md). The scores rank by criteria; they are not investment advice.
+
+## Python stock agent (debug only)
+
+The stock agent also exists in Python, in [`src/CyVault.Agents`](src/CyVault.Agents/README.md), as a second
+Function App. Every environment has it off by default. Two values in the azd environment decide:
+
+| Value | Default | Meaning |
+|---|---|---|
+| `DEPLOY_PYTHON_AGENT` | `false` | `true` creates the Python app and lets `azd deploy` deploy its code |
+| `STOCK_AGENT_RUNTIME` | `csharp` | Which agent answers: `csharp` or `python`. `python` needs the line above |
+
+So you can deploy the Python app while the C# agent still answers, then switch, and switch back, without
+deleting anything. Use it in `debug` only, like the rest of the assistant.
+
+**What it may do.** The app has its own storage account for the Functions runtime, because the .NET app's
+holds that app's code and keys. Its Managed Identity can read the `stockdaily` and `stocknews` tables and use
+the model (on the OpenAI API: read that one secret). It can't reach anything about users.
+
+**Who may call it.** Only the .NET app. App Service Authentication checks the Entra token before our code
+runs: no valid token is a `401`, somebody else's is a `403`. The token is for the app registration
+`CyVault Python Agent (debug)`, which has no secret and no permissions. It's in the **subscription's** tenant
+(`AZURE_TENANT_ID`), where Managed Identities live, not in the users' tenant (`ENTRA_TENANT_ID`).
+
+All commands below are for PowerShell 7 (`pwsh`), from `azure-backend/`.
+
+### Turn it on
+
+1. [Check the tenant](#check-the-tenant-before-every-deploy) first:
+
+   ```powershell
+   azd env get-values -e debug | Select-String 'ENTRA_|AZURE_TENANT_ID|AZURE_SUBSCRIPTION_ID|ASSISTANT_PROVIDER'
+   ```
+
+   With `ASSISTANT_PROVIDER="openai"`, the `openai-api-key` secret must already be in the Key Vault.
+
+2. Create the app registration, once per environment. Your account must be allowed to register applications
+   in the subscription's tenant (the default for members, else the *Application Developer* role):
+
+   ```powershell
+   az login --tenant (azd env get-value AZURE_TENANT_ID -e debug)
+   ./infra/entra/Set-PythonAgentApp.ps1 -EnvironmentName debug -WhatIf   # shows the tenant and the changes
+   ./infra/entra/Set-PythonAgentApp.ps1 -EnvironmentName debug           # saves PYTHON_AGENT_CLIENT_ID
+   ```
+
+3. Preview, create the resources, deploy the code. The C# agent keeps answering. The preview runs the
+   `preprovision` hook too, so it already applies `entra.json`:
+
+   ```powershell
+   azd env set DEPLOY_PYTHON_AGENT true -e debug
+   azd provision --preview -e debug
+   azd provision -e debug
+   azd deploy -e debug          # both apps: the .NET app needs its code that can call Python
+   ```
+
+4. Check that nobody else gets in. This must print `401`:
+
+   ```powershell
+   $url = azd env get-value PYTHON_AGENT_URL -e debug
+   (Invoke-WebRequest "$url/api/stock/ask" -Method Post -Body '{}' -ContentType application/json -SkipHttpErrorCheck).StatusCode
+   ```
+
+### Switch between C# and Python
+
+```powershell
+azd env set STOCK_AGENT_RUNTIME python -e debug   # or csharp, to go back
+azd provision --preview -e debug
+azd provision -e debug
+```
+
+Then ask the assistant in a debug build about a stock. In Application Insights > **Logs**, both apps' requests
+have the same `operation_Id`:
+
+```kusto
+requests | where timestamp > ago(1h) | where cloud_RoleName startswith "func-cyvault"
+| project timestamp, cloud_RoleName, name, resultCode, duration, operation_Id
+```
+
+When the assistant says stock answers aren't available, look at the Python app's `resultCode`:
+
+| Code | Meaning |
+|---|---|
+| no request | The .NET app got no token (its log says why), or App Service refused it: `401` wrong tenant or audience, `403` wrong identity |
+| `401` | Our own check refused it: `StockAgent__AllowedCallerId` isn't the .NET app's identity |
+| `502` | The model or the tables failed. Right after the first deploy, roles can need some minutes to work |
+| `503` | No model or key. If the secret was added later, restart the app: `az functionapp restart` |
+
+### Turn it off
+
+Switching to `csharp` is enough: an idle app costs almost nothing. To delete it, switch to `csharp` first, then:
+
+```powershell
+azd env set DEPLOY_PYTHON_AGENT false -e debug   # Bicep stops creating it, but doesn't delete it
+$group = azd env get-value AZURE_RESOURCE_GROUP -e debug
+$app = azd env get-value PYTHON_AGENT_APP_NAME -e debug   # func-cyvault-agents-...
+$id = az functionapp identity show -g $group -n $app --query principalId -o tsv
+az role assignment list --assignee $id --all --query "[].id" -o tsv | ForEach-Object { az role assignment delete --ids $_ }
+az functionapp delete -g $group -n $app
+az appservice plan delete -g $group -n $app.Replace('func-', 'plan-')
+az storage account delete -g $group -n $app.Replace('func-cyvault-agents-', 'stcyvpy')
+az ad app delete --id (azd env get-value PYTHON_AGENT_CLIENT_ID -e debug)
+azd env set PYTHON_AGENT_CLIENT_ID '' -e debug
+```
+
+### Cost
+
+Idle, close to nothing: some cents a month at most for the small storage account. An answer of 10 seconds
+uses 20 GB-seconds; the first 100,000 a month are free for the whole subscription (about 5,000 answers, shared
+with the .NET app), then it's about $0.0005 each. The model's tokens cost the same as with the C# agent. There
+are no always-ready instances, so the first question after a quiet time is slower, and there are at most 5 instances.
 
 ## Push notifications
 

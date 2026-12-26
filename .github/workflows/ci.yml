@@ -2,10 +2,12 @@
 # to main and manual runs:
 #   Changes ─┬─► Build ─────────┬─► Unit tests, Android Lint, Code style, SonarQube ─┐
 #            │                  └─► E2E tests ─► E2E result                          ├─► CI result
-#            └─► Backend build ─┬─► Backend unit tests        ─┐                     │
-#                               ├─► Backend integration tests ─┼─► Backend result ───┘
-#                               └─► Backend code style        ─┘
-# Build and its jobs run for app changes, Backend build and its jobs for azure-backend changes.
+#            ├─► Backend build ─┬─► Backend unit tests        ─┐                     │
+#            │                  ├─► Backend integration tests ─┼─► Backend result ───┘
+#            │                  └─► Backend code style        ─┤
+#            └─► Python agent tests ───────────────────────────┘
+# Build and its jobs run for app changes, Backend build and its jobs for azure-backend changes, and
+# Python agent tests for changes to the Python stock agent or evals.
 # E2E needs the repository secrets E2E_EMAIL and E2E_PASSWORD (a test account in the debug Entra
 # tenant; the tests delete every balance on it).
 # SonarQube needs the repository secret SONAR_TOKEN and the repository variables SONAR_ORGANIZATION
@@ -34,13 +36,16 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       backend: ${{ steps.filter.outputs.backend }}
+      python: ${{ steps.filter.outputs.python }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
         uses: dorny/paths-filter@v4
         with:
           # "some-with-excludes": matches at least one pattern and none of the ! patterns.
-          # The same exclusions as azure-pipelines.yml.
+          # code: the same exclusions as azure-pipelines.yml, plus evals, which has no app code.
+          # python: also the C# agent's prompts, which a Python test compares with its own copy.
+          # They are .md files, so only the READMEs are left out.
           predicate-quantifier: some-with-excludes
           filters: |
             code:
@@ -50,9 +55,15 @@ jobs:
               - '!iosApp/**'
               - '!azure-backend/**'
               - '!amplify-backend/**'
+              - '!evals/**'
             backend:
               - 'azure-backend/**'
               - '!**/*.md'
+            python:
+              - 'azure-backend/src/CyVault.Agents/**'
+              - 'azure-backend/src/CyVault.Api/Assistant/Prompts/stock/**'
+              - 'evals/**'
+              - '!**/README.md'
 
   build:
     name: Build
@@ -317,11 +328,44 @@ jobs:
           dotnet format azure-backend/src/CyVault.Api/CyVault.Api.csproj --verify-no-changes
           dotnet format azure-backend/tests/CyVault.Api.Tests/CyVault.Api.Tests.csproj --verify-no-changes
 
+  # The Python stock agent (CyVault.Agents) on fakes and Azurite, and the eval scripts' own tests:
+  # no model, no secrets. It shares no code with the .NET build, so it doesn't wait for it.
+  python-agent-tests:
+    name: Python agent tests
+    needs: changes
+    # A manual run always tests, like Build.
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.python == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: azure-backend/src/CyVault.Agents/requirements*.txt
+      - run: pip install -r azure-backend/src/CyVault.Agents/requirements-dev.txt
+      # The Table Storage tests start Azurite themselves, and are skipped when it isn't installed.
+      - run: npm install -g azurite@3.37.0
+      - name: Test the agent
+        working-directory: azure-backend/src/CyVault.Agents
+        run: python -m pytest --junitxml="$RUNNER_TEMP/python-agent-tests/pytest.xml"
+      - name: Test the eval scripts
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s evals -p "test_*.py"
+      - name: Test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-agent-test-reports
+          path: ${{ runner.temp }}/python-agent-tests/
+          retention-days: 7
+
   # The backend line's result, so CI result has one line from the backend. Backend build is in its
   # needs too: when it fails, the jobs after it are skipped, which alone would pass.
   backend-result:
     name: Backend result
-    needs: [backend-build, backend-unit-tests, backend-integration-tests, backend-code-style]
+    needs: [backend-build, backend-unit-tests, backend-integration-tests, backend-code-style, python-agent-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

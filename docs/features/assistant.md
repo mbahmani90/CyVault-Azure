@@ -55,7 +55,7 @@ duplicate is a plain `Failed`. Nothing is retried automatically. The usage row, 
 The request timeout is 120 s because one answer may take several model calls.
 The API is unchanged by the multi-agent backend: the backend now routes each question to sub-agents (accounts, stock) and returns one combined answer.
 The stock agent is C# by default; a backend setting (`StockAgent__Runtime`) can switch it to the Python one in
-`azure-backend/src/CyVault.Agents`, local only for now. The app can't tell the difference.
+`azure-backend/src/CyVault.Agents`, off by default and for the debug environment only. The app can't tell the difference.
 
 ## Rules worth knowing
 

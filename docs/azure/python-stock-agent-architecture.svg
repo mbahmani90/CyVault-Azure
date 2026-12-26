@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 1580" width="1160" height="1580" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
-  <title>CyVault: planned Python stock agent architecture</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 2040" width="1160" height="2040" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>CyVault: Python stock agent architecture</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
@@ -16,13 +16,14 @@
       .layer { fill: #dcfce7; stroke: #16a34a }
       .card { fill: #ffffff; stroke: #94a3b8 }
       .ext { fill: #faf5ff; stroke: #9333ea }
+      .dspy { fill: #fde68a; stroke: #b45309; stroke-width: 2.5 }
       .dev { fill: #fffbeb; stroke: #d97706 }
     </style>
   </defs>
-  <rect width="1160" height="1580" fill="#ffffff"/>
+  <rect width="1160" height="2040" fill="#ffffff"/>
 
-  <text x="40" y="38" font-size="22" font-weight="700" fill="#0f172a">Python stock agent: planned architecture</text>
-  <text x="40" y="62" class="s">Not built yet. The .NET backend stays; only StockAgent moves to Python, in the debug environment first.</text>
+  <text x="40" y="38" font-size="22" font-weight="700" fill="#0f172a">Python stock agent: architecture</text>
+  <text x="40" y="62" class="s">Live in the debug environment. C# is the default everywhere else; STOCK_AGENT_RUNTIME = python switches to this one. DSPy is planned.</text>
 
   <!-- App -->
   <rect class="card" x="40" y="135" width="200" height="85" rx="8"/>
@@ -32,7 +33,7 @@
 
   <!-- .NET -->
   <rect class="net" x="300" y="90" width="820" height="150" rx="12"/>
-  <text class="h" x="320" y="117">.NET Function App (today)</text>
+  <text class="h" x="320" y="117">.NET Function App</text>
   <rect class="card" x="320" y="135" width="180" height="85" rx="8"/>
   <text class="b" x="410" y="166" text-anchor="middle">Auth + limits</text>
   <text class="s" x="410" y="186" text-anchor="middle">checks token and</text>
@@ -53,7 +54,7 @@
 
   <!-- Python app -->
   <rect class="py" x="300" y="310" width="560" height="550" rx="12"/>
-  <text class="h" x="320" y="336">Python Function App (new)</text>
+  <text class="h" x="320" y="336">Python Function App</text>
 
   <rect class="layer" x="320" y="350" width="520" height="80" rx="8"/>
   <text class="h" x="340" y="376">API layer</text>
@@ -68,7 +69,7 @@
   <text class="s" x="440" y="566" text-anchor="middle">then runs the tool</text>
   <rect class="card" x="620" y="500" width="200" height="90" rx="8"/>
   <text class="b" x="720" y="528" text-anchor="middle">Model step</text>
-  <text class="s" x="720" y="549" text-anchor="middle">prompt + question,</text>
+  <text class="s" x="720" y="549" text-anchor="middle">prompt (stock-v3) + question,</text>
   <text class="s" x="720" y="566" text-anchor="middle">asks the AI what to do</text>
   <text class="s" x="580" y="524" text-anchor="middle">tool call</text>
   <text class="s" x="580" y="580" text-anchor="middle">result</text>
@@ -87,12 +88,12 @@
   <!-- Right column -->
   <rect class="ext" x="920" y="350" width="200" height="80" rx="8"/>
   <text class="b" x="1020" y="385" text-anchor="middle">Application Insights</text>
-  <text class="s" x="1020" y="405" text-anchor="middle">traces, tokens, errors</text>
+  <text class="s" x="1020" y="405" text-anchor="middle">requests, logs, errors</text>
 
   <rect class="ext" x="920" y="500" width="200" height="90" rx="8"/>
   <text class="b" x="1020" y="538" text-anchor="middle">AI model</text>
   <text class="s" x="1020" y="558" text-anchor="middle">Foundry or OpenAI API</text>
-  <text class="l" x="868" y="535">3 · ask</text>
+  <text class="l" x="878" y="535" text-anchor="middle">3 · LangChain</text>
 
   <rect class="ext" x="920" y="750" width="200" height="100" rx="8"/>
   <text class="b" x="1020" y="778" text-anchor="middle">Table Storage</text>
@@ -105,13 +106,13 @@
   <rect class="dev" x="40" y="460" width="200" height="250" rx="12"/>
   <text class="h" x="56" y="486">Development only</text>
   <rect class="card" x="56" y="500" width="168" height="90" rx="8"/>
-  <text class="b" x="140" y="532" text-anchor="middle">DeepEval</text>
-  <text class="s" x="140" y="553" text-anchor="middle">scores the answers,</text>
+  <text class="b" x="140" y="532" text-anchor="middle">Evals</text>
+  <text class="s" x="140" y="553" text-anchor="middle">15 test questions,</text>
   <text class="s" x="140" y="569" text-anchor="middle">C# against Python</text>
-  <rect class="card" x="56" y="604" width="168" height="90" rx="8"/>
-  <text class="b" x="140" y="636" text-anchor="middle">DSPy (later)</text>
-  <text class="s" x="140" y="657" text-anchor="middle">looks for better</text>
-  <text class="s" x="140" y="673" text-anchor="middle">prompts</text>
+  <rect class="dspy" x="56" y="604" width="168" height="90" rx="8"/>
+  <text class="b" x="140" y="636" text-anchor="middle">DSPy (planned)</text>
+  <text class="s" x="140" y="657" text-anchor="middle">writes a better prompt</text>
+  <text class="s" x="140" y="673" text-anchor="middle">details at the bottom</text>
 
   <!-- Notes -->
   <path class="a" d="M240 178 H318"/>
@@ -124,15 +125,17 @@
   <path class="a" d="M540 562 H618"/>
   <path class="a" d="M440 590 V638"/>
   <path class="a" d="M440 730 V758"/>
-  <path class="a d" d="M840 390 H918"/>
+  <path class="a" d="M840 390 H918"/>
   <path class="a" d="M820 545 H918" marker-start="url(#arrow)"/>
   <path class="a" d="M840 800 H918"/>
-  <path class="a d" d="M240 585 H298"/>
+  <path class="a d" d="M240 649 H270 V580 H318"/>
+  <text class="s" x="270" y="556" text-anchor="middle">better</text>
+  <text class="s" x="270" y="571" text-anchor="middle">prompt</text>
   <text class="s" x="40" y="896">• Steps 3 to 5 repeat until the AI has enough data to write the answer.</text>
   <text class="s" x="40" y="918">• The AI never reads the tables itself. It only asks for a tool, and our code decides what runs.</text>
   <text class="s" x="40" y="940">• The domain layer knows nothing about Pydantic, LangGraph, Azure or the AI, the same rule as in the Android app.</text>
   <text class="s" x="40" y="962">• Python gets only the stock question: no user ID and no balances.</text>
-  <text class="s" x="40" y="984">• Solid arrows: live requests. Dashed arrows: monitoring and development tools.</text>
+  <text class="s" x="40" y="984">• Solid arrows: live requests. Dashed arrows: planned or development only.</text>
 
   <!-- LangGraph loop -->
   <path d="M40 1015 H1120" stroke="#cbd5e1" stroke-width="1"/>
@@ -193,4 +196,55 @@
   <text class="h" x="790" y="1496">Limit: 5 rounds, as in C# today</text>
   <text class="s" x="790" y="1518">In round 5 the AI may not ask for tools anymore.</text>
   <text class="s" x="790" y="1536">It must answer with what it has.</text>
+
+  <!-- DSPy -->
+  <path d="M40 1590 H1120" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="40" y="1625" font-size="19" font-weight="700" fill="#0f172a">Where DSPy fits: it improves the prompt before users see it (planned)</text>
+  <text class="s" x="40" y="1647">Runs on the developer's computer, never while a user is asking a question.</text>
+
+  <rect class="card" x="40" y="1690" width="190" height="90" rx="8"/>
+  <text class="b" x="135" y="1722" text-anchor="middle">Test questions</text>
+  <text class="s" x="135" y="1743" text-anchor="middle">and the current prompt</text>
+  <text class="s" x="135" y="1760" text-anchor="middle">(stock-v3)</text>
+
+  <rect class="dspy" x="280" y="1690" width="200" height="90" rx="8"/>
+  <text class="h" x="380" y="1722" text-anchor="middle">1 · DSPy</text>
+  <text class="s" x="380" y="1743" text-anchor="middle">writes a new version</text>
+  <text class="s" x="380" y="1760" text-anchor="middle">of the prompt</text>
+
+  <rect class="layer" x="550" y="1690" width="220" height="90" rx="8"/>
+  <text class="b" x="660" y="1722" text-anchor="middle">2 · Stock agent + AI model</text>
+  <text class="s" x="660" y="1743" text-anchor="middle">answers the test questions</text>
+  <text class="s" x="660" y="1760" text-anchor="middle">with that prompt</text>
+
+  <rect class="dev" x="840" y="1690" width="200" height="90" rx="8"/>
+  <text class="b" x="940" y="1722" text-anchor="middle">3 · Score</text>
+  <text class="s" x="940" y="1743" text-anchor="middle">how many answers</text>
+  <text class="s" x="940" y="1760" text-anchor="middle">are good?</text>
+
+  <rect class="card" x="280" y="1870" width="200" height="80" rx="8"/>
+  <text class="b" x="380" y="1904" text-anchor="middle">4 · Best prompt</text>
+  <text class="s" x="380" y="1925" text-anchor="middle">the one with the top score</text>
+
+  <rect class="card" x="550" y="1870" width="220" height="80" rx="8"/>
+  <text class="b" x="660" y="1904" text-anchor="middle">5 · You review it</text>
+  <text class="s" x="660" y="1925" text-anchor="middle">and save it as stock-v4</text>
+
+  <rect class="py" x="840" y="1870" width="200" height="80" rx="8"/>
+  <text class="b" x="940" y="1904" text-anchor="middle">6 · Live app uses it</text>
+  <text class="s" x="940" y="1925" text-anchor="middle">in the model node above</text>
+
+  <path class="a" d="M230 1735 H278"/>
+  <path class="a" d="M480 1735 H548"/>
+  <path class="a" d="M770 1735 H838"/>
+  <path class="a" d="M940 1780 V1825 H440 V1782"/>
+  <path class="a" d="M340 1780 V1868"/>
+  <path class="a" d="M480 1910 H548"/>
+  <path class="a" d="M770 1910 H838"/>
+  <text class="l" x="514" y="1726" text-anchor="middle">prompt</text>
+  <text class="l" x="804" y="1726" text-anchor="middle">answers</text>
+  <text class="l" x="690" y="1843" text-anchor="middle">score goes back: try again, many times</text>
+  <text class="l" x="330" y="1829" text-anchor="end">when finished</text>
+  <text class="s" x="40" y="1988">• DSPy changes the prompt, not the answer a user gets. The live app doesn't need DSPy to run.</text>
+  <text class="s" x="40" y="2010">• Every try calls the AI model, so a run costs money. It also needs more than today's 15 test questions.</text>
 </svg>
