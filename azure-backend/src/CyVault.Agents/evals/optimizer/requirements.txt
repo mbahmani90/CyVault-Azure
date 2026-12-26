@@ -1,0 +1,6 @@
+# The prompt optimizer, for a developer's own computer only: never part of the app or of CI.
+# It needs its own virtual environment, see the README.
+-r ../../requirements-dev.txt
+dspy==3.5.1
+# The engine behind dspy.GEPA. DSPy accepts a range, so it's pinned here.
+gepa==0.1.4

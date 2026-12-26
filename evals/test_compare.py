@@ -81,7 +81,7 @@ class Compare(unittest.TestCase):
         self.assertIn("| All passed | 3 of 3 | 2 of 3 |", report)
         self.assertIn("| Average time per case | 2.0 s | 3.5 s |", report)
         self.assertIn("| stock-golden/k02 | pass | **FAIL** judge: gives / advice |", report)
-        self.assertIn("One run of 3 cases is a small sample", report)
+        self.assertIn("3 answers is a small sample", report)
 
     def test_a_failed_exact_check_and_a_model_error_give_their_reason(self):
         self.write("csharp", checks=[{"name": "numbers", "passed": False, "detail": "not in the answer: 33.1"}])
@@ -101,6 +101,45 @@ class Compare(unittest.TestCase):
         self.assertIn("isn't fair", report)
         self.assertIn("stock-golden: different models: C# gpt-test (openai), Python gpt-other (openai)", report)
         self.assertIn("stock-safety: different prompts: C# stock-v3, Python stock-v4", report)
+
+    def compare_prompts(self) -> tuple[int, str]:
+        """Compares the two folders as two prompts of one agent."""
+        report = self.out / "prompts.md"
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = compare.main(
+                [str(self.out / "csharp"), str(self.out / "python"), "--prompts", "--report", str(report)])
+        return code, report.read_text(encoding="utf-8")
+
+    def test_two_prompts_can_be_compared_and_are_named(self):
+        self.write("python", {"k02": "gives advice"}, promptVersion="proposed-1234abcd")
+
+        code, report = self.compare_prompts()
+
+        self.assertEqual(0, code)
+        self.assertIn("| Case | stock-v3 | proposed-1234abcd |", report)
+        self.assertIn("| stock-golden/k02 | pass | **FAIL** judge: gives advice |", report)
+
+    def test_comparing_a_prompt_with_itself_or_with_another_model_is_unfair(self):
+        code, report = self.compare_prompts()
+        self.assertEqual(1, code)
+        self.assertIn("each side must have one prompt", report)
+
+        self.write("python", promptVersion="proposed-1234abcd", model="gpt-other")
+        code, report = self.compare_prompts()
+        self.assertEqual(1, code)
+        self.assertIn("different models", report)
+
+    def test_repeated_runs_count_every_answer_and_share_a_row(self):
+        for side in ("csharp", "python"):
+            for run in ("run-1", "run-2"):
+                fails = {"k02": "gives advice"} if (side, run) == ("python", "run-2") else None
+                self.write(f"{side}/{run}", fails)
+
+        code, report, _ = self.compare()
+
+        self.assertEqual(0, code)
+        self.assertIn("| All passed | 6 of 6 | 5 of 6 |", report)
+        self.assertIn("| stock-golden/k02 | 2 of 2: pass | 1 of 2: **FAIL** judge: gives advice |", report)
 
     def test_different_cases_are_unfair(self):
         write_results(self.out / "python", "stock-golden", [result("stock-golden", "k01", case={"id": "k01"})])
